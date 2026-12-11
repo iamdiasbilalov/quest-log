@@ -1,0 +1,45 @@
+import type { NextFunction, Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import { config } from './config.js';
+import { HttpError } from './errors.js';
+import { isValidTimeZone, localDay } from './game.js';
+import type { DB } from './db.js';
+import { findUser, type Ctx } from './service.js';
+
+export function signToken(userId: number): string {
+  return jwt.sign({ sub: String(userId) }, config.jwtSecret, { expiresIn: config.jwtTtl as jwt.SignOptions['expiresIn'] });
+}
+
+declare module 'express-serve-static-core' {
+  interface Request { ctx?: Ctx }
+}
+
+/**
+ * Проверяет Bearer-токен и кладёт в req.ctx пользователя и его «сегодня».
+ * Таймзона берётся из заголовка X-Timezone (телефон мог переехать), иначе из профиля.
+ */
+export function requireAuth(db: DB) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const header = req.headers.authorization ?? '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (!token) return next(new HttpError(401, 'Нужно войти', 'unauthorized'));
+    let userId: number;
+    try {
+      const payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
+      userId = Number(payload.sub);
+    } catch {
+      return next(new HttpError(401, 'Сессия истекла, войдите снова', 'unauthorized'));
+    }
+    const user = findUser(db, userId);
+    if (!user) return next(new HttpError(401, 'Пользователь не найден', 'unauthorized'));
+    const tzHeader = req.header('x-timezone');
+    const tz = tzHeader && isValidTimeZone(tzHeader) ? tzHeader : user.tz;
+    req.ctx = { db, userId, today: localDay(tz) };
+    next();
+  };
+}
+
+export function ctx(req: Request): Ctx {
+  if (!req.ctx) throw new HttpError(401, 'Нужно войти', 'unauthorized');
+  return req.ctx;
+}

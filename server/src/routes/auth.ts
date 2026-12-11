@@ -1,0 +1,45 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { rateLimit } from 'express-rate-limit';
+import type { DB } from '../db.js';
+import { HttpError } from '../errors.js';
+import { loginSchema, registerSchema, updateMeSchema } from '../schemas.js';
+import { createUser, findUserByEmail, findUser, updateUser } from '../service.js';
+import { ctx, requireAuth, signToken } from '../auth.js';
+
+const publicUser = (u: { id: number; name: string; email: string; tz: string }) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz });
+
+export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
+  const r = Router();
+  const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+    message: { error: 'Слишком много попыток, попробуйте позже', code: 'rate_limited' } });
+  if (opts.rateLimit !== false) r.use(['/register', '/login'], limiter);
+
+  r.post('/register', async (req, res) => {
+    const body = registerSchema.parse(req.body);
+    if (findUserByEmail(db, body.email)) throw new HttpError(409, 'Этот email уже зарегистрирован', 'email_taken');
+    const passwordHash = await bcrypt.hash(body.password, 10);
+    const user = createUser(db, { email: body.email, name: body.name, passwordHash, tz: body.tz ?? 'UTC' });
+    res.status(201).json({ token: signToken(user.id), user: publicUser(user) });
+  });
+
+  r.post('/login', async (req, res) => {
+    const body = loginSchema.parse(req.body);
+    const user = findUserByEmail(db, body.email);
+    const ok = user && await bcrypt.compare(body.password, user.password_hash);
+    if (!user || !ok) throw new HttpError(401, 'Неверный email или пароль', 'bad_credentials');
+    res.json({ token: signToken(user.id), user: publicUser(user) });
+  });
+
+  r.get('/me', requireAuth(db), (req, res) => {
+    res.json(publicUser(findUser(db, ctx(req).userId)!));
+  });
+
+  r.patch('/me', requireAuth(db), (req, res) => {
+    const c = ctx(req);
+    updateUser(db, c.userId, updateMeSchema.parse(req.body));
+    res.json(publicUser(findUser(db, c.userId)!));
+  });
+
+  return r;
+}
