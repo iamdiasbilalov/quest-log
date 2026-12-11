@@ -5,7 +5,7 @@ import type { DB } from './db.js';
 import { tx } from './db.js';
 import { HttpError, notFound } from './errors.js';
 import {
-  DIFFICULTIES, STATS, type Stat, achievements, levelFromXp, rankFor, statPoints, streaks,
+  DAILY_BONUS, DIFFICULTIES, STATS, type Stat, achievements, addDays, levelFromXp, rankFor, statPoints, streaks,
 } from './game.js';
 
 export interface UserRow { id: number; email: string; name: string; password_hash: string; tz: string; created_at: number }
@@ -41,6 +41,15 @@ export function updateUser(db: DB, id: number, data: { name?: string; tz?: strin
   if (data.tz !== undefined) db.prepare('UPDATE users SET tz = ? WHERE id = ?').run(data.tz, id);
 }
 
+export function setPassword(db: DB, id: number, passwordHash: string) {
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+}
+
+/** Удаляет пользователя; квесты, награды и история удаляются каскадом. */
+export function deleteUser(db: DB, id: number) {
+  db.prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
 /** Стартовые примеры, чтобы новый игрок сразу понял, как всё устроено. */
 function seedStarter(db: DB, userId: number) {
   const q = db.prepare('INSERT INTO quests (user_id, title, difficulty, stat, daily, created_at) VALUES (?, ?, ?, ?, ?, ?)');
@@ -65,7 +74,13 @@ function questDto(ctx: Ctx, q: QuestRow) {
     ? !!ctx.db.prepare('SELECT 1 FROM completions WHERE quest_id = ? AND day = ?').get(q.id, ctx.today)
     : !!ctx.db.prepare('SELECT 1 FROM completions WHERE quest_id = ?').get(q.id);
   const d = DIFFICULTIES[q.difficulty];
-  return { id: q.id, title: q.title, difficulty: q.difficulty, stat: q.stat, daily: !!q.daily, xp: d.xp, gold: d.gold, done, createdAt: q.created_at };
+  // Серия привычки: сколько дней подряд выполнен ежедневный квест.
+  let streak = 0;
+  if (q.daily) {
+    const days = ctx.db.prepare('SELECT DISTINCT day FROM completions WHERE quest_id = ? ORDER BY day DESC LIMIT 400').all(q.id) as unknown as { day: string }[];
+    streak = streaks(days.map(r => r.day), ctx.today).current;
+  }
+  return { id: q.id, title: q.title, difficulty: q.difficulty, stat: q.stat, daily: !!q.daily, xp: d.xp, gold: d.gold, done, streak, createdAt: q.created_at };
 }
 export type QuestDto = ReturnType<typeof questDto>;
 
@@ -111,8 +126,18 @@ export function completeQuest(ctx: Ctx, id: number) {
     const d = DIFFICULTIES[q.difficulty];
     ctx.db.prepare(`INSERT INTO completions (user_id, quest_id, title, difficulty, stat, xp, gold, day, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(ctx.userId, q.id, q.title, q.difficulty, q.stat, d.xp, d.gold, ctx.today, now());
+    let bonus = false;
+    if (q.daily && dailyProgress(ctx).left === 0 && !bonusToday(ctx)) {
+      ctx.db.prepare(`INSERT INTO completions (user_id, quest_id, title, difficulty, stat, xp, gold, day, created_at, kind)
+        VALUES (?, NULL, ?, 0, '', ?, ?, ?, ?, 'bonus')`).run(ctx.userId, DAILY_BONUS.title, DAILY_BONUS.xp, DAILY_BONUS.gold, ctx.today, now() + 1);
+      bonus = true;
+    }
     const after = levelFromXp(totalXp(ctx)).level;
-    return { quest: questDto(ctx, q), gained: { xp: d.xp, gold: d.gold }, levelUp: after > before ? after : null };
+    return {
+      quest: questDto(ctx, q),
+      gained: { xp: d.xp + (bonus ? DAILY_BONUS.xp : 0), gold: d.gold + (bonus ? DAILY_BONUS.gold : 0), bonus },
+      levelUp: after > before ? after : null,
+    };
   });
 }
 
@@ -123,8 +148,25 @@ export function uncompleteQuest(ctx: Ctx, id: number) {
     ? ctx.db.prepare('SELECT id FROM completions WHERE quest_id = ? AND day = ? ORDER BY id DESC LIMIT 1').get(q.id, ctx.today)
     : ctx.db.prepare('SELECT id FROM completions WHERE quest_id = ? ORDER BY id DESC LIMIT 1').get(q.id)) as { id: number } | undefined;
   if (!row) throw new HttpError(409, 'Квест ещё не выполнен', 'not_done');
-  ctx.db.prepare('DELETE FROM completions WHERE id = ?').run(row.id);
+  tx(ctx.db, () => {
+    ctx.db.prepare('DELETE FROM completions WHERE id = ?').run(row.id);
+    // Бонус дня больше не заслужен — забираем его.
+    if (q.daily) ctx.db.prepare("DELETE FROM completions WHERE user_id = ? AND kind = 'bonus' AND day = ?").run(ctx.userId, ctx.today);
+  });
   return questDto(ctx, q);
+}
+
+/** Сколько ежедневных квестов есть и сколько осталось на сегодня. */
+function dailyProgress(ctx: Ctx) {
+  const r = ctx.db.prepare(`
+    SELECT COUNT(*) AS total,
+           SUM(CASE WHEN EXISTS (SELECT 1 FROM completions c WHERE c.quest_id = q.id AND c.day = ?) THEN 0 ELSE 1 END) AS left
+    FROM quests q WHERE q.user_id = ? AND q.daily = 1`).get(ctx.today, ctx.userId) as { total: number; left: number | null };
+  return { total: r.total, left: r.left ?? 0 };
+}
+
+function bonusToday(ctx: Ctx) {
+  return !!ctx.db.prepare("SELECT 1 FROM completions WHERE user_id = ? AND kind = 'bonus' AND day = ?").get(ctx.userId, ctx.today);
 }
 
 // ---------- награды ----------
@@ -192,23 +234,35 @@ export function profile(ctx: Ctx) {
   const xp = totalXp(ctx);
   const lvl = levelFromXp(xp);
 
-  const days = (db.prepare('SELECT day, COUNT(*) AS n FROM completions WHERE user_id = ? GROUP BY day').all(userId) as unknown as { day: string; n: number }[]);
+  const days = (db.prepare("SELECT day, COUNT(*) AS n FROM completions WHERE user_id = ? AND kind = 'quest' GROUP BY day").all(userId) as unknown as { day: string; n: number }[]);
   const { current, best } = streaks(days.map(d => d.day), today);
 
   const stats = Object.fromEntries(STATS.map(s => [s, 0])) as Record<Stat, number>;
-  for (const r of db.prepare('SELECT stat, difficulty, COUNT(*) AS n FROM completions WHERE user_id = ? GROUP BY stat, difficulty').all(userId) as unknown as { stat: Stat; difficulty: number; n: number }[]) {
+  for (const r of db.prepare("SELECT stat, difficulty, COUNT(*) AS n FROM completions WHERE user_id = ? AND kind = 'quest' GROUP BY stat, difficulty").all(userId) as unknown as { stat: Stat; difficulty: number; n: number }[]) {
     if (r.stat in stats) stats[r.stat] += statPoints(r.difficulty) * r.n;
   }
 
   const total = days.reduce((a, d) => a + d.n, 0);
   const hasEpic = !!db.prepare('SELECT 1 FROM completions WHERE user_id = ? AND difficulty = 3').get(userId);
   const purchases = (db.prepare('SELECT COUNT(*) AS n FROM purchases WHERE user_id = ?').get(userId) as { n: number }).n;
+  const bonusDays = (db.prepare("SELECT COUNT(*) AS n FROM completions WHERE user_id = ? AND kind = 'bonus'").get(userId) as { n: number }).n;
+
+  // Активность за последние 14 дней: опыт и число квестов по дням.
+  const from = addDays(today, -13);
+  const perDay = new Map((db.prepare(`SELECT day, SUM(xp) AS xp, SUM(kind = 'quest') AS n FROM completions
+    WHERE user_id = ? AND day >= ? GROUP BY day`).all(userId, from) as unknown as { day: string; xp: number; n: number }[]).map(r => [r.day, r]));
+  const activity = Array.from({ length: 14 }, (_, i) => {
+    const day = addDays(from, i);
+    const r = perDay.get(day);
+    return { day, xp: r?.xp ?? 0, count: r?.n ?? 0 };
+  });
+  const daily = dailyProgress(ctx);
 
   const log = db.prepare(`
-    SELECT 'quest' AS type, id, title, xp AS amount, created_at AS at FROM completions WHERE user_id = ?
+    SELECT kind AS type, id, title, xp AS amount, created_at AS at FROM completions WHERE user_id = ?
     UNION ALL
     SELECT 'purchase' AS type, id, title, cost AS amount, created_at AS at FROM purchases WHERE user_id = ?
-    ORDER BY at DESC LIMIT 40`).all(userId, userId) as unknown as { type: 'quest' | 'purchase'; id: number; title: string; amount: number; at: number }[];
+    ORDER BY at DESC LIMIT 40`).all(userId, userId) as unknown as { type: 'quest' | 'bonus' | 'purchase'; id: number; title: string; amount: number; at: number }[];
 
   return {
     user: { id: user.id, name: user.name, email: user.email, tz: user.tz },
@@ -225,10 +279,12 @@ export function profile(ctx: Ctx) {
     total,
     stats,
     achievements: achievements({
-      total, bestStreak: best, level: lvl.level, hasEpic, purchases,
+      total, bestStreak: best, level: lvl.level, hasEpic, purchases, bonusDays,
       maxPerDay: days.reduce((m, d) => Math.max(m, d.n), 0),
     }),
     log,
+    activity,
+    daily: { total: daily.total, done: daily.total - daily.left, bonus: DAILY_BONUS, bonusEarned: bonusToday(ctx) },
   };
 }
 export type ProfileDto = ReturnType<typeof profile>;

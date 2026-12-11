@@ -3,8 +3,22 @@ import { DIFFICULTIES, STATS, type Profile, type Quest, type Reward } from '../t
 
 type Filter = 'active' | 'daily' | 'done';
 
-export function QuestsTab({ quests, busy, onAdd, onToggle, onEdit }: {
-  quests: Quest[]; busy: Set<number>;
+function DailyCard({ daily }: { daily: Profile['daily'] }) {
+  if (daily.total === 0) return null;
+  const pct = (daily.done / daily.total) * 100;
+  return (
+    <div className={`daily${daily.bonusEarned ? ' earned' : ''}`}>
+      <div className="daily-top">
+        <b>Ежедневные: {daily.done} из {daily.total}</b>
+        <span>{daily.bonusEarned ? 'Бонус дня получен' : `Все — бонус +${daily.bonus.xp} XP`}</span>
+      </div>
+      <div className="dbar"><i style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+}
+
+export function QuestsTab({ quests, daily, busy, onAdd, onToggle, onEdit }: {
+  quests: Quest[]; daily: Profile['daily']; busy: Set<number>;
   onAdd: () => void; onToggle: (q: Quest, el: HTMLElement) => void; onEdit: (q: Quest) => void;
 }) {
   const [filter, setFilter] = useState<Filter>('active');
@@ -22,6 +36,7 @@ export function QuestsTab({ quests, busy, onAdd, onToggle, onEdit }: {
           <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{n}</button>
         ))}
       </div>
+      {filter !== 'done' && <DailyCard daily={daily} />}
       <div className="list">
         {shown.length === 0 && <div className="empty">{empty}</div>}
         {shown.map(q => (
@@ -36,6 +51,7 @@ export function QuestsTab({ quests, busy, onAdd, onToggle, onEdit }: {
                 <span className={`tag d${q.difficulty}`}>{DIFFICULTIES[q.difficulty].name} · +{q.xp} XP</span>
                 <span>{STATS.find(s => s.key === q.stat)?.name}</span>
                 {q.daily && <span>↻ каждый день</span>}
+                {q.streak >= 2 && <span className="tag streak">серия {q.streak} дн.</span>}
               </div>
             </div>
             <button className="more" aria-label="Изменить" onClick={() => onEdit(q)}>⋯</button>
@@ -73,11 +89,41 @@ export function RewardsTab({ rewards, gold, onAdd, onBuy, onEdit }: {
 
 const fmtTime = (ts: number) => new Date(ts).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function HeroTab({ p, onLogout }: { p: Profile; onLogout: () => void }) {
+const WD = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+function Activity({ data, today }: { data: Profile['activity']; today: string }) {
+  const max = Math.max(50, ...data.map(d => d.xp));
+  const week = data.slice(-7).reduce((a, d) => a + d.xp, 0);
+  const prev = data.slice(0, 7).reduce((a, d) => a + d.xp, 0);
+  const diff = week - prev;
+  return (
+    <div className="activity">
+      <div className="act-head">
+        <div><b className="display">{week} XP</b><small>за последние 7 дней</small></div>
+        <span className={diff >= 0 ? 'up' : 'down'}>{diff >= 0 ? '+' : '−'}{Math.abs(diff)} к прошлой неделе</span>
+      </div>
+      <div className="bars" role="img" aria-label={`Опыт по дням за 14 дней, всего за неделю ${week}`}>
+        {data.map(d => {
+          const [y, m, dd] = d.day.split('-').map(Number);
+          const wd = WD[new Date(y, m - 1, dd).getDay()];
+          return (
+            <div key={d.day} className={`col${d.day === today ? ' today' : ''}`} title={`${dd}.${String(m).padStart(2, '0')}: ${d.xp} XP, квестов: ${d.count}`}>
+              <div className="track"><i style={{ height: `${(d.xp / max) * 100}%` }} /></div>
+              <small>{wd}</small>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function HeroTab({ p, onAccount }: { p: Profile; onAccount: () => void }) {
   const max = Math.max(10, ...Object.values(p.stats));
   return (
     <section className="sec">
-      <div className="shead"><h2>Герой</h2></div>
+      <div className="shead"><h2>Герой</h2><button className="btn ghost" onClick={onAccount}>Аккаунт</button></div>
+      <Activity data={p.activity} today={p.today} />
       <div className="grid2">
         {STATS.map(s => (
           <div className="st" key={s.key}>
@@ -103,16 +149,11 @@ export function HeroTab({ p, onLogout }: { p: Profile; onLogout: () => void }) {
         {p.log.length === 0 && <li><span>Здесь появятся выполненные квесты</span><span /></li>}
         {p.log.map(e => (
           <li key={e.type + e.id}>
-            <span>{e.type === 'purchase' ? '🎁 ' : ''}{e.title}</span>
+            <span className={e.type === 'bonus' ? 'bonus' : ''}>{e.type === 'purchase' ? '🎁 ' : ''}{e.title}</span>
             <span>{e.type === 'purchase' ? `−${e.amount} мон.` : `+${e.amount} XP`} · {fmtTime(e.at)}</span>
           </li>
         ))}
       </ul>
-
-      <div className="account">
-        <div><b>{p.user.name}</b><br /><small>{p.user.email}</small></div>
-        <button className="btn ghost" onClick={onLogout}>Выйти</button>
-      </div>
     </section>
   );
 }

@@ -36,3 +36,10 @@ export const rewardSchema = z.object({
 export const rewardPatchSchema = rewardSchema.partial();
 
 export const idParam = z.coerce.number().int().positive();
+
+export const passwordSchema = z.object({
+  current: z.string().max(200),
+  next: z.string().min(6, 'Новый пароль — минимум 6 символов').max(200),
+});
+
+export const deleteMeSchema = z.object({ password: z.string().max(200) });

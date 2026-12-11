@@ -6,12 +6,14 @@ import { HeroHeader } from './components/HeroHeader';
 import { QuestSheet } from './components/QuestSheet';
 import { RewardSheet } from './components/RewardSheet';
 import { Sheet } from './components/Sheet';
+import { AccountSheet } from './components/AccountSheet';
 import { HeroTab, QuestsTab, RewardsTab, TabBar, type Tab } from './components/Tabs';
 
 type Modal =
   | { kind: 'quest'; quest?: Quest }
   | { kind: 'reward'; reward?: Reward }
   | { kind: 'level'; level: number; rank: string }
+  | { kind: 'account' }
   | null;
 
 interface Toast { text: string; undo?: () => void }
@@ -82,7 +84,7 @@ export function App() {
     navigator.vibrate?.(20);
     replaceQuest(r.quest); setProfile(r.profile);
     showToast({
-      text: `Квест выполнен · +${r.gained.gold} монет`,
+      text: r.gained.bonus ? `Идеальный день! Бонус +${r.profile.daily.bonus.xp} XP` : `Квест выполнен · +${r.gained.gold} монет`,
       undo: () => withBusy(q.id, async () => {
         const u = await api.uncomplete(q.id);
         replaceQuest(u.quest); setProfile(u.profile);
@@ -121,11 +123,11 @@ export function App() {
     <div className="app">
       <HeroHeader p={profile} />
       <main className="wrap">
-        {tab === 'quests' && <QuestsTab quests={quests} busy={busy} onAdd={() => setModal({ kind: 'quest' })}
+        {tab === 'quests' && <QuestsTab quests={quests} daily={profile.daily} busy={busy} onAdd={() => setModal({ kind: 'quest' })}
           onToggle={toggleQuest} onEdit={q => setModal({ kind: 'quest', quest: q })} />}
         {tab === 'shop' && <RewardsTab rewards={rewards} gold={profile.gold} onAdd={() => setModal({ kind: 'reward' })}
           onBuy={buy} onEdit={r => setModal({ kind: 'reward', reward: r })} />}
-        {tab === 'hero' && <HeroTab p={profile} onLogout={logout} />}
+        {tab === 'hero' && <HeroTab p={profile} onAccount={() => setModal({ kind: 'account' })} />}
       </main>
       <TabBar tab={tab} onChange={t => { setTab(t); window.scrollTo(0, 0); }} />
 
@@ -152,6 +154,12 @@ export function App() {
             await api.deleteReward(id);
             setRewards(list => list.filter(x => x.id !== id));
           })} />
+      )}
+      {modal?.kind === 'account' && (
+        <AccountSheet user={profile.user} onClose={() => setModal(null)}
+          onRenamed={u => setProfile(p => p && { ...p, user: u })}
+          onLogout={() => { setModal(null); logout(); }}
+          onDeleted={() => { setModal(null); logout(); }} />
       )}
       {modal?.kind === 'level' && (
         <Sheet onClose={() => setModal(null)}>

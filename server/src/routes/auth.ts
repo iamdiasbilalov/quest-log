@@ -3,8 +3,8 @@ import bcrypt from 'bcryptjs';
 import { rateLimit } from 'express-rate-limit';
 import type { DB } from '../db.js';
 import { HttpError } from '../errors.js';
-import { loginSchema, registerSchema, updateMeSchema } from '../schemas.js';
-import { createUser, findUserByEmail, findUser, updateUser } from '../service.js';
+import { deleteMeSchema, loginSchema, passwordSchema, registerSchema, updateMeSchema } from '../schemas.js';
+import { createUser, deleteUser, findUserByEmail, findUser, setPassword, updateUser } from '../service.js';
 import { ctx, requireAuth, signToken } from '../auth.js';
 
 const publicUser = (u: { id: number; name: string; email: string; tz: string }) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz });
@@ -39,6 +39,25 @@ export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
     const c = ctx(req);
     updateUser(db, c.userId, updateMeSchema.parse(req.body));
     res.json(publicUser(findUser(db, c.userId)!));
+  });
+
+  r.post('/password', requireAuth(db), async (req, res) => {
+    const c = ctx(req);
+    const body = passwordSchema.parse(req.body);
+    const user = findUser(db, c.userId)!;
+    if (!await bcrypt.compare(body.current, user.password_hash)) throw new HttpError(401, 'Текущий пароль неверный', 'bad_credentials');
+    setPassword(db, c.userId, await bcrypt.hash(body.next, 10));
+    res.status(204).end();
+  });
+
+  // Удаление аккаунта требует пароль, чтобы его нельзя было стереть случайно или чужим токеном.
+  r.delete('/me', requireAuth(db), async (req, res) => {
+    const c = ctx(req);
+    const body = deleteMeSchema.parse(req.body ?? {});
+    const user = findUser(db, c.userId)!;
+    if (!await bcrypt.compare(body.password, user.password_hash)) throw new HttpError(401, 'Неверный пароль', 'bad_credentials');
+    deleteUser(db, c.userId);
+    res.status(204).end();
   });
 
   return r;

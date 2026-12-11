@@ -4,20 +4,22 @@ export interface User { id: number; name: string; email: string; tz: string }
 
 export interface Quest {
   id: number; title: string; difficulty: number; stat: Stat; daily: boolean;
-  xp: number; gold: number; done: boolean; createdAt: number;
+  xp: number; gold: number; done: boolean; streak: number; createdAt: number;
 }
 
 export interface Reward { id: number; title: string; cost: number; createdAt: number }
 
 export interface Achievement { id: string; icon: string; title: string; description: string; unlocked: boolean }
 
-export interface LogEntry { type: 'quest' | 'purchase'; id: number; title: string; amount: number; at: number }
+export interface LogEntry { type: 'quest' | 'bonus' | 'purchase'; id: number; title: string; amount: number; at: number }
 
 export interface Profile {
   user: User; today: string; level: number; rank: string;
   xp: number; xpInto: number; xpNeed: number; gold: number;
   streak: number; bestStreak: number; doneToday: number; total: number;
   stats: Record<Stat, number>; achievements: Achievement[]; log: LogEntry[];
+  activity: { day: string; xp: number; count: number }[];
+  daily: { total: number; done: number; bonus: { xp: number; gold: number }; bonusEarned: boolean };
 }
 
 export interface QuestInput { title: string; difficulty: number; stat: Stat; daily: boolean }

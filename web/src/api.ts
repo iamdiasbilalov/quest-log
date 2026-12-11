@@ -45,12 +45,15 @@ export const api = {
   register: (email: string, password: string, name: string) =>
     req<Auth>('POST', '/auth/register', { email, password, name, tz: timeZone() }),
   login: (email: string, password: string) => req<Auth>('POST', '/auth/login', { email, password }),
+  updateMe: (data: { name?: string; tz?: string }) => req<User>('PATCH', '/auth/me', data),
+  changePassword: (current: string, next: string) => req<void>('POST', '/auth/password', { current, next }),
+  deleteMe: (password: string) => req<void>('DELETE', '/auth/me', { password }),
   state: () => req<{ profile: Profile; quests: Quest[]; rewards: Reward[] }>('GET', '/state'),
 
   createQuest: (q: QuestInput) => req<Quest>('POST', '/quests', q),
   updateQuest: (id: number, q: Partial<QuestInput>) => req<Quest>('PATCH', `/quests/${id}`, q),
   deleteQuest: (id: number) => req<void>('DELETE', `/quests/${id}`),
-  complete: (id: number) => req<WithProfile<{ quest: Quest; gained: { xp: number; gold: number }; levelUp: number | null }>>('POST', `/quests/${id}/complete`),
+  complete: (id: number) => req<WithProfile<{ quest: Quest; gained: { xp: number; gold: number; bonus: boolean }; levelUp: number | null }>>('POST', `/quests/${id}/complete`),
   uncomplete: (id: number) => req<WithProfile<{ quest: Quest }>>('DELETE', `/quests/${id}/complete`),
 
   createReward: (r: RewardInput) => req<Reward>('POST', '/rewards', r),

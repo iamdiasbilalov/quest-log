@@ -64,6 +64,11 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX purchases_user ON purchases(user_id);
   `,
+  // v2: бонусы. kind = 'quest' — обычное выполнение, 'bonus' — бонус дня.
+  `
+  ALTER TABLE completions ADD COLUMN kind TEXT NOT NULL DEFAULT 'quest' CHECK (kind IN ('quest','bonus'));
+  CREATE INDEX completions_user_kind_day ON completions(user_id, kind, day);
+  `,
 ];
 
 export function openDb(file: string): DB {

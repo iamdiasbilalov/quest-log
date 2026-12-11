@@ -9,6 +9,9 @@ export const DIFFICULTIES = [
   { id: 3, name: 'Эпик', xp: 100, gold: 50 },
 ] as const;
 
+/** Бонус за выполнение всех ежедневных квестов за день. */
+export const DAILY_BONUS = { xp: 30, gold: 15, title: 'Бонус дня: все ежедневные квесты' } as const;
+
 export const STATS = ['body', 'mind', 'spirit', 'skill'] as const;
 export type Stat = (typeof STATS)[number];
 
@@ -98,6 +101,7 @@ export interface AchievementInput {
   hasEpic: boolean;
   maxPerDay: number;
   purchases: number;
+  bonusDays: number;
 }
 
 export const ACHIEVEMENTS: { id: string; icon: string; title: string; description: string; test: (s: AchievementInput) => boolean }[] = [
@@ -113,6 +117,8 @@ export const ACHIEVEMENTS: { id: string; icon: string; title: string; descriptio
   { id: 'epic', icon: '★', title: 'Эпик', description: 'Эпический квест', test: s => s.hasEpic },
   { id: 'day5', icon: '5+', title: 'Продуктивный день', description: '5 квестов за день', test: s => s.maxPerDay >= 5 },
   { id: 'reward', icon: '🎁', title: 'Заслужил', description: 'Купить награду', test: s => s.purchases >= 1 },
+  { id: 'bonus', icon: 'B', title: 'Идеальный день', description: 'Все ежедневные за день', test: s => s.bonusDays >= 1 },
+  { id: 'bonus7', icon: 'B7', title: 'Дисциплина', description: '7 идеальных дней', test: s => s.bonusDays >= 7 },
 ];
 
 export function achievements(s: AchievementInput) {
