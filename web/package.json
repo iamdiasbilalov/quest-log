@@ -6,6 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "build:local": "tsc --noEmit && VITE_LOCAL=1 vite build",
+    "dev:local": "VITE_LOCAL=1 vite",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -1,11 +1,15 @@
 import type { Profile, Quest, QuestInput, Reward, RewardInput, User } from './types';
+import { ApiError } from './api-error';
+import { localApi } from './local/localApi';
+
+export { ApiError };
+
+/** Автономный режим: без сервера, расчёт в браузере (сборка `npm run build:local`). */
+export const isLocal = import.meta.env.VITE_LOCAL === '1';
 
 const TOKEN_KEY = 'questlog.token';
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api';
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string) { super(message); }
-}
 
 export const token = {
   get: () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
@@ -41,7 +45,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 type Auth = { token: string; user: User };
 type WithProfile<T = object> = T & { profile: Profile };
 
-export const api = {
+const remoteApi = {
   register: (email: string, password: string, name: string) =>
     req<Auth>('POST', '/auth/register', { email, password, name, tz: timeZone() }),
   login: (email: string, password: string) => req<Auth>('POST', '/auth/login', { email, password }),
@@ -62,3 +66,5 @@ export const api = {
   buy: (id: number) => req<WithProfile<{ purchaseId: number }>>('POST', `/rewards/${id}/buy`),
   cancelPurchase: (id: number) => req<WithProfile>('DELETE', `/purchases/${id}`),
 };
+
+export const api: typeof remoteApi = isLocal ? { ...remoteApi, ...localApi } : remoteApi;

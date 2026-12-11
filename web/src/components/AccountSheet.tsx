@@ -5,13 +5,15 @@ import { Sheet } from './Sheet';
 
 interface Props {
   user: User;
+  local?: boolean;
+  cloud?: boolean;
   onRenamed: (u: User) => void;
   onLogout: () => void;
   onDeleted: () => void;
   onClose: () => void;
 }
 
-export function AccountSheet({ user, onRenamed, onLogout, onDeleted, onClose }: Props) {
+export function AccountSheet({ user, local, cloud, onRenamed, onLogout, onDeleted, onClose }: Props) {
   const [name, setName] = useState(user.name);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -45,7 +47,9 @@ export function AccountSheet({ user, onRenamed, onLogout, onDeleted, onClose }: 
   return (
     <Sheet onClose={onClose}>
       <h3>Аккаунт</h3>
-      <p className="note" style={{ marginTop: -8 }}>{user.email}</p>
+      <p className="note" style={{ marginTop: -8 }}>
+        {local ? (cloud ? 'Прогресс сохраняется в вашем аккаунте Claude и виден только вам.' : 'Прогресс сохраняется на этом устройстве.') : user.email}
+      </p>
 
       <form onSubmit={rename}>
         <label htmlFor="acc-name">Имя героя</label>
@@ -55,22 +59,22 @@ export function AccountSheet({ user, onRenamed, onLogout, onDeleted, onClose }: 
         </div>
       </form>
 
-      <form onSubmit={password}>
+      {!local && <form onSubmit={password}>
         <label htmlFor="acc-cur">Сменить пароль</label>
         <input id="acc-cur" type="password" autoComplete="current-password" placeholder="Текущий пароль" value={current} onChange={e => setCurrent(e.target.value)} />
         <input type="password" autoComplete="new-password" placeholder="Новый пароль" aria-label="Новый пароль" style={{ marginTop: 8 }}
           value={next} onChange={e => setNext(e.target.value)} />
         <button className="btn ghost wide" disabled={busy || !current || !next}>Изменить пароль</button>
-      </form>
+      </form>}
 
       {msg && <p className={msg.ok ? 'ok' : 'err'} role="status">{msg.text}</p>}
 
       <div className="prow">
         <button type="button" className="btn ghost" onClick={onClose}>Закрыть</button>
-        <button type="button" className="btn" onClick={onLogout}>Выйти</button>
+        {!local && <button type="button" className="btn" onClick={onLogout}>Выйти</button>}
       </div>
 
-      {!showDelete
+      {!local && (!showDelete
         ? <button type="button" className="danger" onClick={() => setShowDelete(true)}>Удалить аккаунт</button>
         : (
           <form onSubmit={remove} className="dangerzone">
@@ -79,7 +83,7 @@ export function AccountSheet({ user, onRenamed, onLogout, onDeleted, onClose }: 
               value={delPass} onChange={e => setDelPass(e.target.value)} />
             <button className="danger" disabled={busy || !delPass}>Удалить навсегда</button>
           </form>
-        )}
+        ))}
     </Sheet>
   );
 }

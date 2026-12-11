@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, setUnauthorizedHandler, token } from './api';
+import { api, isLocal, setUnauthorizedHandler, token } from './api';
+import { connectCloud, onExternalChange } from './local/store';
 import type { Profile, Quest, Reward } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { HeroHeader } from './components/HeroHeader';
@@ -30,7 +31,8 @@ function fly(el: HTMLElement, text: string) {
 }
 
 export function App() {
-  const [authed, setAuthed] = useState(!!token.get());
+  const [authed, setAuthed] = useState(isLocal || !!token.get());
+  const [cloud, setCloud] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [quests, setQuests] = useState<Quest[]>([]);
   const [rewards, setRewards] = useState<Reward[]>([]);
@@ -59,6 +61,12 @@ export function App() {
 
   useEffect(() => { setUnauthorizedHandler(() => { setAuthed(false); setProfile(null); }); }, []);
   useEffect(() => { if (authed) load(); }, [authed, load]);
+  // Автономный режим: подтянуть прогресс из аккаунта Claude, если он новее локального.
+  useEffect(() => {
+    if (!isLocal) return;
+    onExternalChange(load);
+    connectCloud().then(setCloud);
+  }, [load]);
   // Ежедневные квесты сбрасываются в полночь: обновляемся при возвращении в приложение.
   useEffect(() => {
     const onVis = () => { if (!document.hidden && authed) load(); };
@@ -156,7 +164,7 @@ export function App() {
           })} />
       )}
       {modal?.kind === 'account' && (
-        <AccountSheet user={profile.user} onClose={() => setModal(null)}
+        <AccountSheet user={profile.user} local={isLocal} cloud={cloud} onClose={() => setModal(null)}
           onRenamed={u => setProfile(p => p && { ...p, user: u })}
           onLogout={() => { setModal(null); logout(); }}
           onDeleted={() => { setModal(null); logout(); }} />
