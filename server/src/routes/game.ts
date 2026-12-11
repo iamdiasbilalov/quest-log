@@ -57,6 +57,7 @@ export function gameRouter(db: DB) {
   r.post('/skills/:key', (req, res) => { res.json(act(req, g => g.learnSkill(keyParam.parse(req.params.key)))); });
   r.post('/challenges/:key/claim', (req, res) => { res.json(act(req, g => g.claimChallenge(keyParam.parse(req.params.key)))); });
   r.post('/boss/claim', (req, res) => { res.json(act(req, g => g.claimBoss())); });
+  r.post('/story/:n/claim', (req, res) => { res.json(act(req, g => g.claimStory(idParam.parse(req.params.n)))); });
 
   return r;
 }

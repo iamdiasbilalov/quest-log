@@ -10,8 +10,8 @@ export function WeekTab() {
   const { boss, challenges, trophies, daysLeft } = s.week;
   const left = boss.hp - boss.damage;
   return (
-    <section className="sec">
-      <div className="shead"><h2>Неделя</h2><span className="note">{daysLeft === 0 ? 'Последний день недели' : `Осталось ${daysLeft} ${daysWord(daysLeft)}`}</span></div>
+    <>
+      <div className="shead"><h3>Босс недели</h3><span className="note">{daysLeft === 0 ? 'Последний день недели' : `Осталось ${daysLeft} ${daysWord(daysLeft)}`}</span></div>
 
       <div className={`boss${boss.defeated ? ' won' : ''}`}>
         <div className="boss-pic"><BossArt id={boss.id} defeated={boss.defeated} /></div>
@@ -34,7 +34,7 @@ export function WeekTab() {
         {boss.claimed && <p className="claimed">Трофей получен</p>}
       </div>
 
-      <div className="shead" style={{ marginTop: 22 }}><h2>Испытания</h2></div>
+      <div className="shead" style={{ marginTop: 22 }}><h3>Испытания</h3></div>
       <div className="list">
         {challenges.map(c => {
           const ready = c.progress >= c.target && !c.claimed;
@@ -60,9 +60,9 @@ export function WeekTab() {
       <p className="note">Испытания и босс обновляются каждый понедельник.</p>
 
       {trophies.length > 0 && <>
-        <div className="shead" style={{ marginTop: 22 }}><h2>Трофеи</h2></div>
+        <div className="shead" style={{ marginTop: 22 }}><h3>Трофеи</h3></div>
         <ul className="log">{trophies.map((t, i) => <li key={i}><span>{t.title}</span><span>{fmtDay(t.day)}</span></li>)}</ul>
       </>}
-    </section>
+    </>
   );
 }

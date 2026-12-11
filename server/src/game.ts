@@ -70,10 +70,108 @@ export const ITEMS = [
   { id: 'frame-silver', slot: 'frame', title: 'Серебряная рамка', cost: 50 },
   { id: 'frame-ruby', slot: 'frame', title: 'Рубиновая рамка', cost: 100 },
   { id: 'frame-rainbow', slot: 'frame', title: 'Радужная рамка', cost: 300 },
-] as const satisfies readonly { id: string; slot: Slot; title: string; cost: number }[];
+  // Награды сюжета: не продаются, выдаются за прохождение главы.
+  { id: 'frame-dawn', slot: 'frame', title: 'Рамка рассвета', cost: 0, story: 1 },
+  { id: 'pet-wisp', slot: 'pet', title: 'Лесной огонёк', cost: 0, story: 2 },
+  { id: 'cape-wind', slot: 'cape', title: 'Плащ ветров', cost: 0, story: 3 },
+  { id: 'aura-mirage', slot: 'aura', title: 'Сияние миражей', cost: 0, story: 4 },
+  { id: 'pet-yeti', slot: 'pet', title: 'Йети-малыш', cost: 0, story: 5 },
+  { id: 'frame-legend', slot: 'frame', title: 'Рамка легенды', cost: 0, story: 6 },
+] as const satisfies readonly { id: string; slot: Slot; title: string; cost: number; story?: number }[];
 export type ItemId = (typeof ITEMS)[number]['id'];
 
 /** Питомец растёт вместе с серией дней. */
+// ---------- сюжет ----------
+
+export type ObjectiveType = 'total' | 'stat' | 'hard' | 'days' | 'perfect' | 'goal' | 'streak';
+export interface Objective { type: ObjectiveType; target: number; stat?: Stat; title: string }
+export interface Chapter {
+  n: number; place: string; level: number; color: string;
+  intro: string; outro: string;
+  objectives: Objective[];
+  boss: { id: string; name: string; hp: number; taunt: string };
+  reward: { xp: number; gold: number; item: ItemId };
+}
+
+/**
+ * Сюжетная арка «Туман над королевством». Глава открывается, когда герой достиг её уровня
+ * и прошёл предыдущую. Задания и урон по боссу считаются с момента открытия главы.
+ */
+export const CHAPTERS: Chapter[] = [
+  {
+    n: 1, place: 'Деревня Рассвета', level: 1, color: '#ffb27a',
+    intro: 'Над королевством Ясности сгустился Туман. Дороги заросли, мастерские стоят, а люди всё откладывают на завтра. Старейшина деревни протягивает тебе потёртую карту: «Туман боится тех, кто доводит дела до конца. Начни с малого».',
+    outro: 'Гоблин удирает в лес, роняя мешок украденных «завтра». Жители впервые за долгое время открывают ставни. Старейшина кивает: «Дальше — Шепчущий лес. Там Туман гуще».',
+    objectives: [
+      { type: 'total', target: 5, title: 'Выполни 5 квестов' },
+      { type: 'stat', stat: 'body', target: 2, title: 'Выполни 2 квеста «Тело»' },
+      { type: 'days', target: 2, title: 'Будь активен 2 разных дня' },
+    ],
+    boss: { id: 'goblin', name: 'Гоблин-Завтрашник', hp: 150, taunt: 'Сделаешь завтра. Или послезавтра!' },
+    reward: { xp: 100, gold: 60, item: 'frame-dawn' },
+  },
+  {
+    n: 2, place: 'Шепчущий лес', level: 3, color: '#4caf7a',
+    intro: 'Деревья шепчут: «А вдруг не получится?» Чем глубже в чащу, тем громче голоса. Говорят, их плетёт Паучиха Сомнений, затягивая тропы паутиной.',
+    outro: 'Паутина рвётся, и шёпот стихает. Из-под корней выплывает маленький огонёк и садится тебе на плечо — похоже, он решил идти с тобой.',
+    objectives: [
+      { type: 'total', target: 8, title: 'Выполни 8 квестов' },
+      { type: 'stat', stat: 'mind', target: 3, title: 'Выполни 3 квеста «Разум»' },
+      { type: 'hard', target: 2, title: 'Выполни 2 сложных или эпических квеста' },
+    ],
+    boss: { id: 'spider', name: 'Паучиха Сомнений', hp: 300, taunt: 'Ты уверен, что справишься?' },
+    reward: { xp: 150, gold: 80, item: 'pet-wisp' },
+  },
+  {
+    n: 3, place: 'Горный перевал', level: 5, color: '#8aa0b8',
+    intro: 'Перевал завален камнями. Посреди тропы дремлет Каменный Тролль. Он не злой — ему просто лень двигаться, и пройти он никому не даёт.',
+    outro: 'Тролль ворчит, но сдвигается с места. С вершины виден весь край, а горный ветер дарит тебе свой плащ.',
+    objectives: [
+      { type: 'streak', target: 3, title: 'Держи серию 3 дня подряд' },
+      { type: 'total', target: 10, title: 'Выполни 10 квестов' },
+      { type: 'hard', target: 3, title: 'Выполни 3 сложных или эпических квеста' },
+    ],
+    boss: { id: 'troll', name: 'Каменный Тролль', hp: 500, taunt: 'Зачем идти, если можно лежать?' },
+    reward: { xp: 200, gold: 100, item: 'cape-wind' },
+  },
+  {
+    n: 4, place: 'Пустыня миражей', level: 8, color: '#e8b04a',
+    intro: 'За горами — пески. Каждый шаг сбивают миражи: сверкающие оазисы уведомлений, бесконечные ленты, «ещё одно видео». Ими правит Джинн Отвлечений.',
+    outro: 'Джинн растворяется, и миражи гаснут один за другим. Сквозь жар ты видишь настоящий путь, а сияние пустыни остаётся с тобой.',
+    objectives: [
+      { type: 'perfect', target: 2, title: 'Проведи 2 идеальных дня' },
+      { type: 'stat', stat: 'spirit', target: 4, title: 'Выполни 4 квеста «Дух»' },
+      { type: 'days', target: 4, title: 'Будь активен 4 разных дня' },
+    ],
+    boss: { id: 'djinn', name: 'Джинн Отвлечений', hp: 800, taunt: 'Посмотри сюда! Нет, сюда!' },
+    reward: { xp: 250, gold: 130, item: 'aura-mirage' },
+  },
+  {
+    n: 5, place: 'Ледяная крепость', level: 12, color: '#8fd3ff',
+    intro: 'На севере всё застыло. В Ледяной крепости правит Королева Апатии: под её взглядом пропадает желание что-либо делать.',
+    outro: 'Лёд трескается, и крепость наполняется звоном капели. Из сугроба выбирается пушистый детёныш йети и больше не отходит от тебя ни на шаг.',
+    objectives: [
+      { type: 'streak', target: 5, title: 'Держи серию 5 дней подряд' },
+      { type: 'goal', target: 1, title: 'Достигни одной большой цели' },
+      { type: 'hard', target: 5, title: 'Выполни 5 сложных или эпических квестов' },
+    ],
+    boss: { id: 'queen', name: 'Королева Апатии', hp: 1200, taunt: 'Какая разница? Всё равно ничего не изменится.' },
+    reward: { xp: 300, gold: 160, item: 'pet-yeti' },
+  },
+  {
+    n: 6, place: 'Замок Тумана', level: 16, color: '#8b7bf0',
+    intro: 'Вот он — замок, откуда ползёт Туман. В тронном зале ждёт Повелитель Тумана. Он знает все твои отговорки и попробует каждую.',
+    outro: 'Повелитель рассыпается клочьями тумана, и над королевством встаёт солнце. Ты не просто дошёл до конца — ты стал тем, кто доводит дела до конца. Это и есть легенда.',
+    objectives: [
+      { type: 'total', target: 20, title: 'Выполни 20 квестов' },
+      { type: 'perfect', target: 3, title: 'Проведи 3 идеальных дня' },
+      { type: 'days', target: 6, title: 'Будь активен 6 разных дней' },
+    ],
+    boss: { id: 'lord', name: 'Повелитель Тумана', hp: 2000, taunt: 'Отложи. Отдохни. Брось. Ты ведь уже столько сделал.' },
+    reward: { xp: 500, gold: 250, item: 'frame-legend' },
+  },
+];
+
 export function petStage(streak: number): 0 | 1 | 2 {
   return streak >= 7 ? 2 : streak >= 3 ? 1 : 0;
 }
@@ -271,6 +369,7 @@ export interface AchievementInput {
   bosses: number;
   goals: number;
   challenges: number;
+  chapters: number;
 }
 
 export const ACHIEVEMENTS: { id: string; icon: string; title: string; description: string; test: (s: AchievementInput) => boolean }[] = [
@@ -292,6 +391,8 @@ export const ACHIEVEMENTS: { id: string; icon: string; title: string; descriptio
   { id: 'boss', icon: '⚔', title: 'Победитель', description: 'Одолеть босса недели', test: s => s.bosses >= 1 },
   { id: 'boss4', icon: '⚔4', title: 'Охотник на боссов', description: 'Одолеть 4 боссов', test: s => s.bosses >= 4 },
   { id: 'chal', icon: '✓', title: 'Испытатель', description: 'Пройти 3 испытания', test: s => s.challenges >= 3 },
+  { id: 'story1', icon: 'I', title: 'Начало пути', description: 'Пройти первую главу', test: s => s.chapters >= 1 },
+  { id: 'saga', icon: '♛', title: 'Легенда королевства', description: 'Пройти весь сюжет', test: s => s.chapters >= CHAPTERS.length },
 ];
 
 export function achievements(s: AchievementInput) {

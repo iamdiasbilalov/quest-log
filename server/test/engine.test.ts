@@ -167,3 +167,51 @@ describe('progression', () => {
     expect(() => g.claimBoss()).toThrow(/уже получена/);
   });
 });
+
+describe('story', () => {
+  it('unlocks chapters in order and gives the story item', () => {
+    const { data, on } = world();
+    let g = on(MON);
+    const run = g.createQuest({ title: 'Бег', difficulty: 2, stat: 'body', daily: true }).quest;
+    const read = g.createQuest({ title: 'Книга', difficulty: 1, stat: 'mind', daily: true }).quest;
+
+    let s = g.story();
+    expect(s.current).toBe(1);
+    expect(s.chapters[0].status).toBe('active');
+    expect(s.chapters[1].status).toBe('locked');
+    expect(() => g.claimStory(1)).toThrow(/Сначала выполни/);
+    expect(() => g.claimStory(2)).toThrow(/откроется/);
+    expect(() => g.buyItem('frame-dawn')).toThrow(/награда за главу 1/);
+
+    // 3 дня по два квеста: 6 квестов, 3 из них «Тело», урон 3·(50+25)=225 ≥ 150.
+    for (const day of [MON, addDays(MON, 1), addDays(MON, 2)]) {
+      g = on(day);
+      g.complete(run.id);
+      g.complete(read.id);
+    }
+    s = g.story();
+    const ch1 = s.chapters[0];
+    expect(ch1.objectives.map(o => o.progress)).toEqual([5, 2, 2]);
+    expect(ch1.boss.defeated).toBe(true);
+    expect(ch1.ready).toBe(true);
+
+    const r = g.claimStory(1);
+    expect(r.gained).toEqual({ xp: 100, gold: 60 });
+    expect(r.item.id).toBe('frame-dawn');
+    expect(data.user.equipped.frame).toBe('frame-dawn');
+    expect(g.shop().items.find(i => i.id === 'frame-dawn')!.owned).toBe(true);
+    expect(() => g.claimStory(1)).toThrow(/уже пройдена/);
+
+    // Уровень 3 уже достигнут, поэтому глава 2 открыта, но её прогресс начинается с нуля.
+    s = g.story();
+    expect(g.level().level).toBeGreaterThanOrEqual(3);
+    expect(s.current).toBe(2);
+    expect(s.chapters[1].status).toBe('active');
+    expect(s.chapters[1].objectives.every(o => o.progress === 0)).toBe(true);
+    expect(s.chapters[1].boss.damage).toBe(0);
+    g = on(addDays(MON, 3));
+    g.complete(read.id);
+    expect(g.story().chapters[1].objectives[1].progress).toBe(1);
+    expect(g.profile().achievements.find(a => a.id === 'story1')!.unlocked).toBe(true);
+  });
+});

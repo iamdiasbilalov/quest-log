@@ -142,6 +142,29 @@ const MIGRATIONS: string[] = [
 
   CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  // v5: сюжет — награда за главу хранится как выполнение вида 'story'.
+  `
+  CREATE TABLE completions_new (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    quest_id   INTEGER REFERENCES quests(id) ON DELETE SET NULL,
+    title      TEXT NOT NULL,
+    difficulty INTEGER NOT NULL,
+    stat       TEXT NOT NULL,
+    xp         INTEGER NOT NULL,
+    gold       INTEGER NOT NULL,
+    day        TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'quest' CHECK (kind IN ('quest','bonus','chest','challenge','boss','goal','story')),
+    ref        TEXT,
+    created_at INTEGER NOT NULL
+  );
+  INSERT INTO completions_new SELECT id, user_id, quest_id, title, difficulty, stat, xp, gold, day, kind, ref, created_at FROM completions;
+  DROP TABLE completions;
+  ALTER TABLE completions_new RENAME TO completions;
+  CREATE INDEX completions_user_day ON completions(user_id, day);
+  CREATE INDEX completions_quest ON completions(quest_id, day);
+  CREATE UNIQUE INDEX completions_ref ON completions(user_id, ref) WHERE ref IS NOT NULL;
+  `,
 ];
 
 export function openDb(file: string): DB {

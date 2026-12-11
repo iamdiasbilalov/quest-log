@@ -67,7 +67,9 @@ export function ShopTab() {
                 <div key={i.id} className={`gear-item${i.equipped ? ' on' : ''}`}>
                   <ItemIcon id={i.id} />
                   <b>{i.title}</b>
-                  {!i.owned
+                  {!i.owned && i.story
+                    ? <small className="lock">Награда главы {i.story}</small>
+                    : !i.owned
                     ? <button className={`btn${gold < i.cost ? ' ghost' : ''}`} onClick={e => buy(i.cost, e.currentTarget, () => api.buyItem(i.id), `Куплено и надето: ${i.title}`)}>{i.cost} мон.</button>
                     : <button className="btn ghost" onClick={() => run(api.equip(slot, i.equipped ? null : i.id))}>{i.equipped ? 'Снять' : 'Надеть'}</button>}
                 </div>

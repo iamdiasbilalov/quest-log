@@ -216,9 +216,10 @@ const CAPES: Record<string, { fill: string; edge?: string; stars?: boolean }> = 
   'cape-night': { fill: '#22324d', stars: true },
   'cape-royal': { fill: '#6b5bd6', edge: GOLD },
   'cape-gold': { fill: '#ffc21a', edge: '#fff3b0' },
+  'cape-wind': { fill: '#5fa8d3', edge: '#e6f6ff', stars: true },
 };
-const AURAS: Record<string, string> = { 'aura-forest': '#7fe3c0', 'aura-frost': '#8fd3ff', 'aura-flame': '#ff8a3d' };
-const FRAMES: Record<string, string> = { 'frame-silver': '#c9d6df', 'frame-ruby': '#e0435a', 'frame-rainbow': 'url(#rainbow)' };
+const AURAS: Record<string, string> = { 'aura-forest': '#7fe3c0', 'aura-frost': '#8fd3ff', 'aura-flame': '#ff8a3d', 'aura-mirage': '#ffd27a' };
+const FRAMES: Record<string, string> = { 'frame-silver': '#c9d6df', 'frame-ruby': '#e0435a', 'frame-rainbow': 'url(#rainbow)', 'frame-dawn': '#ffb27a', 'frame-legend': 'url(#legend)' };
 
 /** Питомцы (растут вместе с серией дней: stage 0–2). */
 function Pet({ id, stage, x = 22, y = 90 }: { id: string; stage: number; x?: number; y?: number }) {
@@ -245,6 +246,20 @@ function Pet({ id, stage, x = 22, y = 90 }: { id: string; stage: number; x?: num
       <path d="M-7-7l1-6 4 4zM3-7l-1-6-4 4z" fill="#f2a65a" />
       <path d="M-6-2q4 5 8 0z" fill="#fff" />
       <circle cx="-4.5" cy="-5" r="1" fill={INK} /><circle cx="0.5" cy="-5" r="1" fill={INK} /><circle cx="-2" cy="-2" r="1" fill={INK} />
+    </>,
+    'pet-wisp': <>
+      <circle cx="0" cy="0" r="9" fill="#bdf5c8" opacity=".35" />
+      <path d="M0-10q7 6 6 12a6 6 0 0 1-12 0q-1-6 6-12z" fill="#9be8a8" />
+      <path d="M0-4q3 3 3 6a3 3 0 0 1-6 0q0-3 3-6z" fill="#fff8c4" />
+      <circle cx="-2" cy="1" r="1" fill={INK} /><circle cx="2" cy="1" r="1" fill={INK} />
+    </>,
+    'pet-yeti': <>
+      <ellipse cx="0" cy="2" rx="8" ry="8" fill="#f2f6fa" />
+      <path d="M-8 0q-3 4 0 6M8 0q3 4 0 6" stroke="#dfe8ee" strokeWidth="3" fill="none" />
+      <ellipse cx="0" cy="0" rx="5" ry="4" fill="#8fd3ff" />
+      <circle cx="-2" cy="-1" r="1" fill={INK} /><circle cx="2" cy="-1" r="1" fill={INK} />
+      <path d="M-2 2q2 1.5 4 0" stroke={INK} strokeWidth="1" fill="none" />
+      <path d="M-6-6l-1-3 3 1zM6-6l1-3-3 1z" fill="#f2f6fa" />
     </>,
     'pet-dragon': <>
       <path d="M-4-2q-12-8-10 4 4-3 10 0zM4-2q12-8 10 4-4-3-10 0z" fill="#9b7bf0" />
@@ -289,6 +304,7 @@ export function Avatar({ level, progress, hero, ring = true, equipped = {}, petS
           <stop offset="0" stopColor="#ff6b5a" /><stop offset=".33" stopColor="#ffd23f" />
           <stop offset=".66" stopColor="#7fe3c0" /><stop offset="1" stopColor="#6b5bd6" />
         </linearGradient>
+        <linearGradient id="legend" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffd23f" /><stop offset=".5" stopColor="#8b7bf0" /><stop offset="1" stopColor="#ffd23f" /></linearGradient>
         {aura && <radialGradient id={`aura-${equipped.aura}`}><stop offset=".45" stopColor={aura} stopOpacity=".55" /><stop offset="1" stopColor={aura} stopOpacity="0" /></radialGradient>}
       </defs>
       <circle cx="60" cy="60" r={R} fill="#0a2a25" stroke={frame ?? (ring ? '#1d5a50' : 'none')} strokeWidth="8" />
@@ -347,7 +363,7 @@ export function ItemIcon({ id }: { id: string }) {
       <circle cx="22" cy="22" r="20" fill="#0a2a25" stroke={slot === 'frame' ? FRAMES[id] : 'none'} strokeWidth="4" />
       <defs><linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stopColor="#ff6b5a" /><stop offset=".33" stopColor="#ffd23f" /><stop offset=".66" stopColor="#7fe3c0" /><stop offset="1" stopColor="#6b5bd6" />
-      </linearGradient></defs>
+      </linearGradient><linearGradient id="legend" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffd23f" /><stop offset=".5" stopColor="#8b7bf0" /><stop offset="1" stopColor="#ffd23f" /></linearGradient></defs>
       {slot === 'pet' && <g transform="translate(22 22) scale(1.35) translate(-22 -22)"><Pet id={id} stage={1} x={22} y={30} /></g>}
       {slot === 'cape' && <path d="M14 10h16l6 26H8z" fill={CAPES[id].fill} stroke={CAPES[id].edge ?? 'none'} strokeWidth="2" />}
       {slot === 'aura' && <><circle cx="22" cy="22" r="13" fill={AURAS[id]} opacity=".45" /><circle cx="22" cy="22" r="7" fill={AURAS[id]} /></>}

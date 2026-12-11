@@ -13,7 +13,7 @@ import { SettingsSheet } from './components/SettingsSheet';
 import { Celebrate } from './components/Celebrate';
 import { QuestsTab } from './components/QuestsTab';
 import { GoalSheet, GoalsTab } from './components/GoalsTab';
-import { WeekTab } from './components/WeekTab';
+import { AdventureTab, ChapterSheet } from './components/Story';
 import { ShopTab } from './components/ShopTab';
 import { HeroTab } from './components/HeroTab';
 import { TabBar, type Tab } from './components/TabBar';
@@ -25,6 +25,7 @@ type Modal =
   | { kind: 'celebrate'; type: 'level' | 'goal'; title: string; text: string }
   | { kind: 'settings' }
   | { kind: 'hero'; first?: boolean }
+  | { kind: 'chapter'; n: number; end: boolean; gained?: { xp: number; gold: number; levelUp: number | null } }
   | null;
 
 interface Toast { text: string; undo?: () => void }
@@ -85,6 +86,16 @@ export function App() {
   const heroMissing = !!s && !s.profile.user.hero;
   useEffect(() => { if (heroMissing) setModal(m => m ?? { kind: 'hero', first: true }); }, [heroMissing]);
 
+  // Когда открывается новая глава сюжета, один раз показываем её вступление.
+  const openChapter = s && !heroMissing ? s.story.chapters.find(c => c.status === 'active')?.n : undefined;
+  useEffect(() => {
+    if (!openChapter || modal) return;
+    const seen = Number(localStorage.getItem('questlog.story.seen') ?? 0);
+    if (openChapter <= seen) return;
+    localStorage.setItem('questlog.story.seen', String(openChapter));
+    setModal({ kind: 'chapter', n: openChapter, end: false });
+  }, [openChapter, modal]);
+
   const withBusy = useCallback(async (id: number, fn: () => Promise<void>) => {
     setBusy(b => new Set(b).add(id));
     try { await fn(); } finally { setBusy(b => { const n = new Set(b); n.delete(id); return n; }); }
@@ -134,7 +145,8 @@ export function App() {
 
   const p = s.profile;
   const badges = {
-    week: s.week.challenges.some(c => c.progress >= c.target && !c.claimed) || (s.week.boss.defeated && !s.week.boss.claimed),
+    week: s.week.challenges.some(c => c.progress >= c.target && !c.claimed) || (s.week.boss.defeated && !s.week.boss.claimed)
+      || s.story.chapters.some(c => c.ready),
     hero: p.skills.points > 0 && p.skills.list.some(x => x.available),
   };
 
@@ -145,7 +157,7 @@ export function App() {
         <main className="wrap">
           {tab === 'quests' && <QuestsTab />}
           {tab === 'goals' && <GoalsTab />}
-          {tab === 'week' && <WeekTab />}
+          {tab === 'week' && <AdventureTab onChapter={(n, end, gained) => setModal({ kind: 'chapter', n, end, gained })} />}
           {tab === 'shop' && <ShopTab />}
           {tab === 'hero' && <HeroTab onHero={() => setModal({ kind: 'hero' })} onSettings={() => setModal({ kind: 'settings' })} />}
         </main>
@@ -175,6 +187,9 @@ export function App() {
         )}
         {modal?.kind === 'settings' && (
           <SettingsSheet name={p.user.name} email={email} cloud={cloud} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
+        )}
+        {modal?.kind === 'chapter' && (
+          <ChapterSheet ch={s.story.chapters[modal.n - 1]} end={modal.end} gained={modal.gained} onClose={() => setModal(null)} />
         )}
         {modal?.kind === 'celebrate' && <Celebrate kind={modal.type} title={modal.title} text={modal.text} p={p} onClose={() => setModal(null)} />}
 

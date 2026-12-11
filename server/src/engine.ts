@@ -7,7 +7,7 @@
 import * as G from './game.js';
 import type { ItemId, Slot, Stat } from './game.js';
 
-export type Kind = 'quest' | 'bonus' | 'chest' | 'challenge' | 'boss' | 'goal';
+export type Kind = 'quest' | 'bonus' | 'chest' | 'challenge' | 'boss' | 'goal' | 'story';
 
 export interface ChecklistItem { id: number; text: string; done: boolean }
 export interface Checklist { day: string | null; items: ChecklistItem[] }
@@ -232,14 +232,79 @@ export class Game {
     };
   }
 
+  /** Предмет есть у героя: куплен в магазине или получен за главу сюжета. */
+  private owns(itemId: string) {
+    const item = G.ITEMS.find(i => i.id === itemId);
+    if (item && 'story' in item) return this.hasRef(`story:${item.story}`);
+    return this.d.purchases.some(p => p.kind === 'item' && p.item === itemId);
+  }
+
   shop() {
-    const owned = new Set(this.d.purchases.filter(p => p.kind === 'item').map(p => p.item));
     return {
-      items: G.ITEMS.map(i => ({ ...i, owned: owned.has(i.id), equipped: this.d.user.equipped[i.slot] === i.id })),
+      items: G.ITEMS.map(i => ({ ...i, story: 'story' in i ? i.story : null, owned: this.owns(i.id), equipped: this.d.user.equipped[i.slot] === i.id })),
       freeze: { owned: this.d.purchases.filter(p => p.kind === 'freeze' && !p.usedDay).length, max: G.FREEZE.max, cost: this.freezeCost() },
     };
   }
   private freezeCost() { return this.has('frost') ? G.FREEZE.cost / 2 : G.FREEZE.cost; }
+
+  // ---------- сюжет ----------
+
+  /** Состояние всех глав сюжета. Прогресс главы считается по выполнениям после её открытия. */
+  story() {
+    const rows = [...this.d.completions].sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
+    // Когда был достигнут каждый уровень.
+    const levelAt = new Map<number, number>([[1, 0]]);
+    let xp = 0, lvl = 1;
+    for (const c of rows) {
+      xp += c.xp;
+      const now = G.levelFromXp(xp).level;
+      for (let l = lvl + 1; l <= now; l++) levelAt.set(l, c.createdAt);
+      lvl = Math.max(lvl, now);
+    }
+    const streak = G.streaks(this.activeDays(), this.today).current;
+    const slayer = this.has('slayer') ? 1.25 : 1;
+    let prevDone = 0; // время прохождения предыдущей главы
+    let open = true;  // предыдущая глава пройдена
+    const chapters = G.CHAPTERS.map(ch => {
+      const claim = rows.find(c => c.ref === `story:${ch.n}`);
+      const reached = levelAt.get(ch.level);
+      const status: 'done' | 'active' | 'locked' = claim ? 'done' : open && reached !== undefined ? 'active' : 'locked';
+      let objectives = ch.objectives.map(o => ({ title: o.title, target: o.target, progress: 0 }));
+      let damage = 0;
+      if (status !== 'locked') {
+        const start = Math.max(prevDone, reached ?? 0);
+        const since = rows.filter(c => c.createdAt > start && (!claim || c.createdAt < claim.createdAt));
+        const quests = since.filter(c => c.kind === 'quest');
+        const count: Record<G.ObjectiveType, (o: G.Objective) => number> = {
+          total: () => quests.length,
+          stat: o => quests.filter(c => c.stat === o.stat).length,
+          hard: () => quests.filter(c => c.difficulty >= 2).length,
+          days: () => new Set(quests.map(c => c.day)).size,
+          perfect: () => since.filter(c => c.kind === 'bonus').length,
+          goal: () => since.filter(c => c.kind === 'goal').length,
+          streak: () => streak,
+        };
+        objectives = ch.objectives.map(o => ({
+          title: o.title, target: o.target, progress: claim ? o.target : Math.min(o.target, count[o.type](o)),
+        }));
+        damage = claim ? ch.boss.hp : Math.min(ch.boss.hp, Math.round(quests.reduce((a, c) => a + c.xp, 0) * slayer));
+      }
+      if (claim) prevDone = claim.createdAt;
+      open = !!claim;
+      const item = G.ITEMS.find(i => i.id === ch.reward.item)!;
+      return {
+        n: ch.n, place: ch.place, level: ch.level, color: ch.color, status,
+        intro: ch.intro, outro: ch.outro,
+        objectives,
+        boss: { ...ch.boss, damage, defeated: damage >= ch.boss.hp },
+        ready: status === 'active' && damage >= ch.boss.hp && objectives.every(o => o.progress >= o.target),
+        reward: { xp: ch.reward.xp, gold: ch.reward.gold, item: { id: item.id, slot: item.slot, title: item.title } },
+        doneDay: claim?.day ?? null,
+      };
+    });
+    const current = chapters.find(c => c.status !== 'done') ?? null;
+    return { chapters, current: current?.n ?? null, finished: !current };
+  }
 
   profile() {
     const { today } = this;
@@ -289,6 +354,7 @@ export class Game {
         hasEpic: quests.some(c => c.difficulty === 3), purchases: this.d.purchases.filter(p => p.kind === 'reward').length,
         maxPerDay: Math.max(0, ...perDay.values()), bonusDays: this.quests('bonus').length,
         bosses: this.quests('boss').length, goals: this.quests('goal').length, challenges: this.quests('challenge').length,
+        chapters: this.quests('story').length,
       }),
       log,
       activity,
@@ -314,6 +380,7 @@ export class Game {
       goals: [...this.d.goals].sort((a, b) => b.createdAt - a.createdAt).map(g => this.goalDto(g)),
       rewards: [...this.d.rewards].sort((a, b) => a.cost - b.cost || a.id - b.id),
       week: this.week(),
+      story: this.story(),
       shop: this.shop(),
     };
   }
@@ -496,7 +563,8 @@ export class Game {
   buyItem(itemId: string) {
     const item = G.ITEMS.find(i => i.id === itemId);
     if (!item) throw notFound('Предмет не найден');
-    if (this.d.purchases.some(p => p.kind === 'item' && p.item === itemId)) throw new GameError(409, 'Уже куплено', 'owned');
+    if ('story' in item) throw new GameError(409, `Этот предмет — награда за главу ${item.story} сюжета`, 'story_item');
+    if (this.owns(itemId)) throw new GameError(409, 'Уже куплено', 'owned');
     const p = this.pay(item.cost, { kind: 'item', rewardId: null, item: item.id, title: item.title });
     this.equip(item.slot, item.id);
     return { purchaseId: p.id };
@@ -506,7 +574,7 @@ export class Game {
     if (itemId) {
       const item = G.ITEMS.find(i => i.id === itemId);
       if (!item || item.slot !== slot) throw notFound('Предмет не найден');
-      if (!this.d.purchases.some(p => p.kind === 'item' && p.item === itemId)) throw new GameError(409, 'Сначала купите предмет', 'not_owned');
+      if (!this.owns(itemId)) throw new GameError(409, 'Сначала получите предмет', 'not_owned');
     }
     const equipped = { ...this.d.user.equipped, [slot]: itemId ?? undefined };
     if (!itemId) delete equipped[slot];
@@ -570,6 +638,20 @@ export class Game {
     if (!w.boss.defeated) throw new GameError(409, 'Босс ещё не побеждён', 'not_ready');
     this.ins('completions', { questId: null, title: `Побеждён босс: ${w.boss.name}`, difficulty: 0, stat: '', ...G.BOSS_REWARD, day: this.today, kind: 'boss', ref: `boss:${w.weekStart}`, createdAt: this.now() });
     return { gained: G.BOSS_REWARD };
+  }
+
+  claimStory(n: number) {
+    const ch = this.story().chapters.find(c => c.n === n);
+    if (!ch) throw notFound('Глава не найдена');
+    if (ch.status === 'done') throw new GameError(409, 'Глава уже пройдена', 'claimed');
+    if (ch.status === 'locked') throw new GameError(409, `Глава откроется на ${ch.level} уровне после прошлой главы`, 'locked');
+    if (!ch.ready) throw new GameError(409, 'Сначала выполни задания главы и победи босса', 'not_ready');
+    const before = this.level().level;
+    const { xp, gold, item } = ch.reward;
+    this.ins('completions', { questId: null, title: `Глава ${n} пройдена: ${ch.place}`, difficulty: 0, stat: '', xp, gold, day: this.today, kind: 'story', ref: `story:${n}`, createdAt: this.now() });
+    this.equip(item.slot, item.id);
+    const after = this.level().level;
+    return { gained: { xp, gold }, item, chapter: n, levelUp: after > before ? after : null };
   }
 }
 

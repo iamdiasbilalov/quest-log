@@ -104,6 +104,10 @@ describe('game api', () => {
     expect((await u.post(`/api/challenges/${open.key}/claim`)).status).toBe(409);
     expect((await u.post('/api/challenges/nope/claim')).status).toBe(404);
     expect((await u.post('/api/boss/claim')).status).toBe(409);
+    expect(week && (await u.get('/api/state')).body.story.current).toBe(1);
+    expect((await u.post('/api/story/1/claim')).status).toBe(409);
+    expect((await u.post('/api/story/9/claim')).status).toBe(404);
+    expect((await u.post('/api/items/pet-wisp/buy')).status).toBe(409);
   });
 
   it('keeps earned xp when a quest is deleted', async () => {

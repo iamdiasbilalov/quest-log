@@ -80,6 +80,7 @@ const remote = {
   learnSkill: (id: string) => req<Res>('POST', `/skills/${id}`),
   claimChallenge: (key: string) => req<Res<{ gained: { xp: number; gold: number } }>>('POST', `/challenges/${key}/claim`),
   claimBoss: () => req<Res<{ gained: { xp: number; gold: number } }>>('POST', '/boss/claim'),
+  claimStory: (n: number) => req<Res<{ gained: { xp: number; gold: number }; item: { id: string; slot: string; title: string }; chapter: number; levelUp: number | null }>>('POST', `/story/${n}/claim`),
 };
 
 const notLocal = () => Promise.reject(new ApiError(400, 'Недоступно в версии без сервера'));
@@ -115,6 +116,7 @@ const local: typeof remote = {
   learnSkill: id => runLocal(g => g.learnSkill(id)),
   claimChallenge: key => runLocal(g => g.claimChallenge(key)),
   claimBoss: () => runLocal(g => g.claimBoss()),
+  claimStory: n => runLocal(g => g.claimStory(n)),
 };
 
 export const api = isLocal ? local : remote;
