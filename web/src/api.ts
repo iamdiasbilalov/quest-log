@@ -1,15 +1,14 @@
-import type { Profile, Quest, QuestInput, Reward, RewardInput, User } from './types';
+import type { GameState, Gained, QuestInput, RewardInput, Slot, User } from './types';
 import { ApiError } from './api-error';
-import { localApi } from './local/localApi';
+import { runLocal } from './local/store';
 
 export { ApiError };
 
-/** Автономный режим: без сервера, расчёт в браузере (сборка `npm run build:local`). */
+/** Автономный режим: без сервера, тот же движок работает в браузере (сборка `npm run build:local`). */
 export const isLocal = import.meta.env.VITE_LOCAL === '1';
 
 const TOKEN_KEY = 'questlog.token';
 const BASE = (import.meta.env.VITE_API_URL ?? '') + '/api';
-
 
 export const token = {
   get: () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
@@ -17,7 +16,7 @@ export const token = {
   clear: () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } },
 };
 
-const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
 let onUnauthorized: () => void = () => {};
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
@@ -36,35 +35,86 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && t) { token.clear(); onUnauthorized(); }
+    if (res.status === 401 && t && !path.startsWith('/auth/')) { token.clear(); onUnauthorized(); }
     throw new ApiError(res.status, data.error ?? 'Ошибка сервера', data.code);
   }
   return data as T;
 }
 
+/** Каждое игровое действие возвращает своё поле и полное новое состояние игры. */
+export type Res<T = object> = T & { state: GameState; freezesUsed: number };
 type Auth = { token: string; user: User };
-type WithProfile<T = object> = T & { profile: Profile };
 
-const remoteApi = {
-  register: (email: string, password: string, name: string) =>
-    req<Auth>('POST', '/auth/register', { email, password, name, tz: timeZone() }),
+const remote = {
+  register: (email: string, password: string, name: string) => req<Auth>('POST', '/auth/register', { email, password, name, tz: timeZone() }),
   login: (email: string, password: string) => req<Auth>('POST', '/auth/login', { email, password }),
-  updateMe: (data: { name?: string; tz?: string; hero?: string }) => req<User>('PATCH', '/auth/me', data),
+  updateMe: (data: { name?: string; hero?: string }) => req<User>('PATCH', '/auth/me', data),
   changePassword: (current: string, next: string) => req<void>('POST', '/auth/password', { current, next }),
   deleteMe: (password: string) => req<void>('DELETE', '/auth/me', { password }),
-  state: () => req<{ profile: Profile; quests: Quest[]; rewards: Reward[] }>('GET', '/state'),
+  pushKey: () => req<{ publicKey: string }>('GET', '/push/key'),
+  subscribe: (sub: PushSubscriptionJSON) => req<void>('POST', '/push/subscribe', sub),
+  unsubscribe: (endpoint: string) => req<void>('POST', '/push/unsubscribe', { endpoint }),
 
-  createQuest: (q: QuestInput) => req<Quest>('POST', '/quests', q),
-  updateQuest: (id: number, q: Partial<QuestInput>) => req<Quest>('PATCH', `/quests/${id}`, q),
-  deleteQuest: (id: number) => req<void>('DELETE', `/quests/${id}`),
-  complete: (id: number) => req<WithProfile<{ quest: Quest; gained: { xp: number; gold: number; bonus: boolean }; levelUp: number | null }>>('POST', `/quests/${id}/complete`),
-  uncomplete: (id: number) => req<WithProfile<{ quest: Quest }>>('DELETE', `/quests/${id}/complete`),
+  state: () => req<GameState>('GET', '/state'),
+  createQuest: (q: QuestInput) => req<Res>('POST', '/quests', q),
+  updateQuest: (id: number, q: Partial<QuestInput>) => req<Res>('PATCH', `/quests/${id}`, q),
+  deleteQuest: (id: number) => req<Res>('DELETE', `/quests/${id}`),
+  reorder: (ids: number[]) => req<Res>('PUT', '/quests/order', { ids }),
+  complete: (id: number) => req<Res<{ gained: Gained; levelUp: number | null }>>('POST', `/quests/${id}/complete`),
+  uncomplete: (id: number) => req<Res>('DELETE', `/quests/${id}/complete`),
+  toggleStep: (id: number, step: number, done: boolean) => req<Res>('PATCH', `/quests/${id}/steps/${step}`, { done }),
 
-  createReward: (r: RewardInput) => req<Reward>('POST', '/rewards', r),
-  updateReward: (id: number, r: Partial<RewardInput>) => req<Reward>('PATCH', `/rewards/${id}`, r),
-  deleteReward: (id: number) => req<void>('DELETE', `/rewards/${id}`),
-  buy: (id: number) => req<WithProfile<{ purchaseId: number }>>('POST', `/rewards/${id}/buy`),
-  cancelPurchase: (id: number) => req<WithProfile>('DELETE', `/purchases/${id}`),
+  createGoal: (title: string) => req<Res<{ goal: { id: number } }>>('POST', '/goals', { title }),
+  updateGoal: (id: number, title: string) => req<Res>('PATCH', `/goals/${id}`, { title }),
+  deleteGoal: (id: number) => req<Res>('DELETE', `/goals/${id}`),
+
+  createReward: (r: RewardInput) => req<Res>('POST', '/rewards', r),
+  updateReward: (id: number, r: Partial<RewardInput>) => req<Res>('PATCH', `/rewards/${id}`, r),
+  deleteReward: (id: number) => req<Res>('DELETE', `/rewards/${id}`),
+  buyReward: (id: number) => req<Res<{ purchaseId: number }>>('POST', `/rewards/${id}/buy`),
+  buyItem: (id: string) => req<Res<{ purchaseId: number }>>('POST', `/items/${id}/buy`),
+  equip: (slot: Slot, item: string | null) => req<Res>('PUT', '/equipment', { slot, item }),
+  buyFreeze: () => req<Res<{ purchaseId: number }>>('POST', '/freezes/buy'),
+  cancelPurchase: (id: number) => req<Res>('DELETE', `/purchases/${id}`),
+
+  learnSkill: (id: string) => req<Res>('POST', `/skills/${id}`),
+  claimChallenge: (key: string) => req<Res<{ gained: { xp: number; gold: number } }>>('POST', `/challenges/${key}/claim`),
+  claimBoss: () => req<Res<{ gained: { xp: number; gold: number } }>>('POST', '/boss/claim'),
 };
 
-export const api: typeof remoteApi = isLocal ? { ...remoteApi, ...localApi } : remoteApi;
+const notLocal = () => Promise.reject(new ApiError(400, 'Недоступно в версии без сервера'));
+
+/** Те же действия поверх движка в браузере. */
+const local: typeof remote = {
+  register: notLocal, login: notLocal, changePassword: notLocal, deleteMe: notLocal,
+  pushKey: notLocal, subscribe: notLocal, unsubscribe: notLocal,
+  updateMe: async d => {
+    const r = await runLocal(g => g.setUser(d));
+    const u = r.state.profile.user;
+    return { id: 1, name: u.name, email: '', tz: timeZone(), hero: u.hero };
+  },
+  state: async () => (await runLocal(() => ({}))).state,
+  createQuest: q => runLocal(g => g.createQuest(q)),
+  updateQuest: (id, q) => runLocal(g => g.updateQuest(id, q)),
+  deleteQuest: id => runLocal(g => g.deleteQuest(id)),
+  reorder: ids => runLocal(g => g.reorder(ids)),
+  complete: id => runLocal(g => g.complete(id)),
+  uncomplete: id => runLocal(g => g.uncomplete(id)),
+  toggleStep: (id, step, done) => runLocal(g => g.toggleStep(id, step, done)),
+  createGoal: title => runLocal(g => g.createGoal(title)),
+  updateGoal: (id, title) => runLocal(g => g.updateGoal(id, title)),
+  deleteGoal: id => runLocal(g => g.deleteGoal(id)),
+  createReward: r => runLocal(g => g.createReward(r)),
+  updateReward: (id, r) => runLocal(g => g.updateReward(id, r)),
+  deleteReward: id => runLocal(g => g.deleteReward(id)),
+  buyReward: id => runLocal(g => g.buyReward(id)),
+  buyItem: id => runLocal(g => g.buyItem(id)),
+  equip: (slot, item) => runLocal(g => g.equip(slot, item)),
+  buyFreeze: () => runLocal(g => g.buyFreeze()),
+  cancelPurchase: id => runLocal(g => g.cancelPurchase(id)),
+  learnSkill: id => runLocal(g => g.learnSkill(id)),
+  claimChallenge: key => runLocal(g => g.claimChallenge(key)),
+  claimBoss: () => runLocal(g => g.claimBoss()),
+};
+
+export const api = isLocal ? local : remote;

@@ -1,0 +1,608 @@
+/**
+ * Игровой движок. Работает над данными одного пользователя в памяти и записывает
+ * изменения через Sink. Сервер подставляет Sink, который пишет в SQLite,
+ * автономная версия в браузере — Sink, который сохраняет объект в localStorage.
+ * Поэтому правила игры существуют в одном экземпляре.
+ */
+import * as G from './game.js';
+import type { ItemId, Slot, Stat } from './game.js';
+
+export type Kind = 'quest' | 'bonus' | 'chest' | 'challenge' | 'boss' | 'goal';
+
+export interface ChecklistItem { id: number; text: string; done: boolean }
+export interface Checklist { day: string | null; items: ChecklistItem[] }
+
+export interface UserData { name: string; hero: string | null; equipped: Partial<Record<Slot, string>> }
+export interface QuestRow {
+  id: number; title: string; difficulty: number; stat: Stat; daily: boolean; days: number;
+  due: string | null; remindAt: string | null; goalId: number | null; checklist: Checklist | null;
+  sort: number; createdAt: number;
+}
+export interface GoalRow { id: number; title: string; createdAt: number }
+export interface CompletionRow {
+  id: number; questId: number | null; title: string; difficulty: number; stat: string;
+  xp: number; gold: number; day: string; kind: Kind; ref: string | null; createdAt: number;
+}
+export interface RewardRow { id: number; title: string; cost: number; createdAt: number }
+export interface PurchaseRow {
+  id: number; kind: 'reward' | 'item' | 'freeze'; rewardId: number | null; item: string | null;
+  title: string; cost: number; day: string; usedDay: string | null; createdAt: number;
+}
+
+export interface Tables { quests: QuestRow; goals: GoalRow; completions: CompletionRow; rewards: RewardRow; purchases: PurchaseRow }
+export type Table = keyof Tables;
+export type NewRow<T extends Table> = Omit<Tables[T], 'id'>;
+
+export interface Data {
+  user: UserData;
+  skills: string[];
+  quests: QuestRow[];
+  goals: GoalRow[];
+  completions: CompletionRow[];
+  rewards: RewardRow[];
+  purchases: PurchaseRow[];
+}
+
+/**
+ * Куда записывать изменения. remove('quests'|'goals'|'rewards') должен обнулять ссылки
+ * (questId, goalId, rewardId) в связанных строках — движок делает то же в памяти.
+ */
+export interface Sink {
+  insert<T extends Table>(table: T, row: NewRow<T>): number;
+  update<T extends Table>(table: T, id: number, patch: Partial<Tables[T]>): void;
+  remove(table: Table, id: number): void;
+  updateUser(patch: Partial<UserData>): void;
+  addSkill(id: string): void;
+}
+
+export class GameError extends Error {
+  constructor(public status: number, message: string, public code = 'error') { super(message); }
+}
+const notFound = (m: string) => new GameError(404, m, 'not_found');
+
+export interface QuestInput {
+  title: string; difficulty: number; stat: Stat; daily: boolean; days?: number;
+  due?: string | null; remindAt?: string | null; goalId?: number | null; checklist?: { text: string; done?: boolean }[];
+}
+
+export class Game {
+  constructor(
+    private d: Data,
+    private sink: Sink,
+    readonly today: string,
+    private now: () => number = Date.now,
+    private rnd: () => number = Math.random,
+  ) {}
+
+  // ---------- запись ----------
+
+  private ins<T extends Table>(table: T, row: NewRow<T>): Tables[T] {
+    const id = this.sink.insert(table, row);
+    const full = { ...row, id } as Tables[T];
+    (this.d[table] as Tables[T][]).push(full);
+    return full;
+  }
+  private upd<T extends Table>(table: T, row: Tables[T], patch: Partial<Tables[T]>) {
+    Object.assign(row, patch);
+    this.sink.update(table, row.id, patch);
+  }
+  private del<T extends Table>(table: T, row: Tables[T]) {
+    const rows = this.d[table] as Tables[T][];
+    rows.splice(rows.indexOf(row), 1);
+    this.sink.remove(table, row.id);
+  }
+
+  // ---------- вычисления ----------
+
+  private has(skill: G.SkillId) { return this.d.skills.includes(skill); }
+  private totalXp(beforeDay?: string) {
+    return this.d.completions.reduce((a, c) => a + (beforeDay && c.day >= beforeDay ? 0 : c.xp), 0);
+  }
+  balance() {
+    return this.d.completions.reduce((a, c) => a + c.gold, 0) - this.d.purchases.reduce((a, p) => a + p.cost, 0);
+  }
+  level() { return G.levelFromXp(this.totalXp()); }
+  private quests(kind: Kind = 'quest') { return this.d.completions.filter(c => c.kind === kind); }
+  private hasRef(ref: string) { return this.d.completions.some(c => c.ref === ref); }
+
+  private findQuest(id: number) {
+    const q = this.d.quests.find(x => x.id === id);
+    if (!q) throw notFound('Квест не найден');
+    return q;
+  }
+  private findGoal(id: number) {
+    const g = this.d.goals.find(x => x.id === id);
+    if (!g) throw notFound('Цель не найдена');
+    return g;
+  }
+  private findReward(id: number) {
+    const r = this.d.rewards.find(x => x.id === id);
+    if (!r) throw notFound('Награда не найдена');
+    return r;
+  }
+
+  isDone(q: QuestRow, day = this.today) {
+    return this.d.completions.some(c => c.questId === q.id && c.kind === 'quest' && (!q.daily || c.day === day));
+  }
+  isScheduledToday(q: QuestRow) { return q.daily && G.isScheduled(q.days, this.today); }
+  private todays() { return this.d.quests.filter(q => this.isScheduledToday(q)); }
+
+  /** Опыт и монеты за квест с учётом перка героя и навыков. */
+  rewardFor(q: Pick<QuestRow, 'difficulty' | 'stat'>) {
+    const base = G.DIFFICULTIES[q.difficulty];
+    const hero = this.d.user.hero as G.HeroId | null;
+    let xp: number = base.xp;
+    if (hero && G.HERO_STATS[hero] === q.stat) xp *= 1 + G.HERO_PERK;
+    if (q.difficulty >= 2 && this.has('epic')) xp *= 1.25;
+    const gold = base.gold * (this.has('greed') ? 1.2 : 1);
+    return { xp: Math.round(xp), gold: Math.round(gold) };
+  }
+  private bonusReward() {
+    const k = this.has('rhythm') ? 1.5 : 1;
+    return { xp: Math.round(G.DAILY_BONUS.xp * k), gold: Math.round(G.DAILY_BONUS.gold * k) };
+  }
+  private goalQuests(goalId: number) { return this.d.quests.filter(q => q.goalId === goalId && !q.daily); }
+  private goalReward(n: number) { return { xp: 50 + 25 * n, gold: 20 + 10 * n }; }
+
+  /** Дни, которые засчитываются в серию: дни с квестами и дни, закрытые заморозкой. */
+  private activeDays() {
+    const s = new Set(this.quests().map(c => c.day));
+    for (const p of this.d.purchases) if (p.kind === 'freeze' && p.usedDay) s.add(p.usedDay);
+    return s;
+  }
+
+  /**
+   * Тратит заморозки на пропущенные дни, если их хватает, чтобы сохранить серию.
+   * Вызывается перед каждым запросом. Возвращает, сколько заморозок потрачено.
+   */
+  settle(): number {
+    const active = this.activeDays();
+    const past = [...active].filter(d => d < this.today).sort();
+    const last = past[past.length - 1];
+    if (!last) return 0;
+    const gap: string[] = [];
+    for (let d = G.addDays(last, 1); d < this.today; d = G.addDays(d, 1)) gap.push(d);
+    const free = this.d.purchases.filter(p => p.kind === 'freeze' && !p.usedDay);
+    if (!gap.length || free.length < gap.length) return 0;
+    gap.forEach((day, i) => this.upd('purchases', free[i], { usedDay: day }));
+    return gap.length;
+  }
+
+  // ---------- представления ----------
+
+  questDto(q: QuestRow) {
+    const done = this.isDone(q);
+    const doneDays = q.daily ? new Set(this.d.completions.filter(c => c.questId === q.id && c.kind === 'quest').map(c => c.day)) : null;
+    const due = q.daily ? null : q.due;
+    const dueState = q.daily
+      ? (G.isScheduled(q.days, this.today) ? 'today' : 'off')
+      : !due ? 'none' : due < this.today ? 'overdue' : due === this.today ? 'today' : 'later';
+    const checklist = q.checklist
+      ? q.checklist.items.map(i => ({ ...i, done: q.daily && q.checklist!.day !== this.today ? false : i.done }))
+      : [];
+    return {
+      id: q.id, title: q.title, difficulty: q.difficulty, stat: q.stat, daily: q.daily, days: q.days,
+      due, remindAt: q.remindAt, goalId: q.goalId, checklist, sort: q.sort,
+      ...this.rewardFor(q), done, dueState,
+      streak: doneDays ? G.habitStreak(doneDays, q.days, this.today) : 0,
+      createdAt: q.createdAt,
+    };
+  }
+
+  goalDto(g: GoalRow) {
+    const qs = this.goalQuests(g.id);
+    const done = qs.filter(q => this.isDone(q)).length;
+    const completion = this.d.completions.find(c => c.ref === `goal:${g.id}`);
+    return {
+      id: g.id, title: g.title, total: qs.length, done, reward: this.goalReward(qs.length),
+      completed: !!completion, completedAt: completion?.createdAt ?? null, createdAt: g.createdAt,
+    };
+  }
+
+  week() {
+    const ws = G.weekStart(this.today);
+    const inWeek = this.d.completions.filter(c => c.day >= ws && c.day <= this.today);
+    const quests = inWeek.filter(c => c.kind === 'quest');
+    const k = this.has('challenger') ? 1.5 : 1;
+    const challenges = G.weeklyChallenges(ws).map(c => {
+      const progress = {
+        total: quests.length,
+        stat: quests.filter(x => x.stat === c.stat).length,
+        hard: quests.filter(x => x.difficulty >= 2).length,
+        perfect: inWeek.filter(x => x.kind === 'bonus').length,
+        days: new Set(quests.map(x => x.day)).size,
+      }[c.type];
+      return {
+        key: c.key, title: c.title, target: c.target, progress: Math.min(progress, c.target),
+        reward: { xp: Math.round(c.xp * k), gold: Math.round(c.gold * k) },
+        claimed: this.hasRef(`challenge:${ws}:${c.key}`),
+      };
+    });
+    const idx = Math.floor(Date.parse(ws + 'T00:00:00Z') / 604800000) % G.BOSSES.length;
+    const boss = G.BOSSES[(idx + G.BOSSES.length) % G.BOSSES.length];
+    const hp = G.bossHp(G.levelFromXp(this.totalXp(ws)).level);
+    const damage = Math.round(quests.reduce((a, c) => a + c.xp, 0) * (this.has('slayer') ? 1.25 : 1));
+    const trophies = this.quests('boss').map(c => ({ title: c.title, day: c.day })).reverse();
+    return {
+      weekStart: ws,
+      daysLeft: 6 - G.weekday(this.today),
+      challenges,
+      boss: { ...boss, hp, damage: Math.min(damage, hp), defeated: damage >= hp, claimed: this.hasRef(`boss:${ws}`), reward: G.BOSS_REWARD },
+      trophies,
+    };
+  }
+
+  shop() {
+    const owned = new Set(this.d.purchases.filter(p => p.kind === 'item').map(p => p.item));
+    return {
+      items: G.ITEMS.map(i => ({ ...i, owned: owned.has(i.id), equipped: this.d.user.equipped[i.slot] === i.id })),
+      freeze: { owned: this.d.purchases.filter(p => p.kind === 'freeze' && !p.usedDay).length, max: G.FREEZE.max, cost: this.freezeCost() },
+    };
+  }
+  private freezeCost() { return this.has('frost') ? G.FREEZE.cost / 2 : G.FREEZE.cost; }
+
+  profile() {
+    const { today } = this;
+    const xp = this.totalXp();
+    const lvl = G.levelFromXp(xp);
+    const quests = this.quests();
+    const perDay = new Map<string, number>();
+    for (const c of quests) perDay.set(c.day, (perDay.get(c.day) ?? 0) + 1);
+    const { current, best } = G.streaks(this.activeDays(), today);
+    const stats = Object.fromEntries(G.STATS.map(s => [s, 0])) as Record<Stat, number>;
+    for (const c of quests) if (c.stat in stats) stats[c.stat as Stat] += G.statPoints(c.difficulty);
+
+    const from = G.addDays(today, -13);
+    const activity = Array.from({ length: 14 }, (_, i) => {
+      const day = G.addDays(from, i);
+      const list = this.d.completions.filter(c => c.day === day);
+      return { day, xp: list.reduce((a, c) => a + c.xp, 0), count: list.filter(c => c.kind === 'quest').length };
+    });
+
+    const log = [
+      ...this.d.completions.map(c => ({ type: c.kind as string, id: c.id, title: c.title, amount: c.xp, gold: c.gold, at: c.createdAt })),
+      ...this.d.purchases.map(p => ({ type: 'purchase', id: p.id, title: p.title, amount: p.cost, gold: -p.cost, at: p.createdAt })),
+    ].sort((a, b) => b.at - a.at || b.id - a.id).slice(0, 40);
+
+    const todays = this.todays();
+    const chest = this.d.completions.find(c => c.ref === `chest:${today}`);
+    const learned = new Set(this.d.skills);
+    const points = Math.max(0, lvl.level - 1 - learned.size);
+    const hero = this.d.user.hero as G.HeroId | null;
+
+    return {
+      user: { name: this.d.user.name, hero: this.d.user.hero, equipped: this.d.user.equipped },
+      today,
+      level: lvl.level,
+      rank: G.rankFor(lvl.level),
+      xp, xpInto: lvl.into, xpNeed: lvl.need,
+      gold: this.balance(),
+      streak: current,
+      bestStreak: best,
+      petStage: G.petStage(current),
+      doneToday: perDay.get(today) ?? 0,
+      total: quests.length,
+      stats,
+      perk: hero ? { stat: G.HERO_STATS[hero], percent: G.HERO_PERK * 100 } : null,
+      achievements: G.achievements({
+        total: quests.length, bestStreak: best, level: lvl.level,
+        hasEpic: quests.some(c => c.difficulty === 3), purchases: this.d.purchases.filter(p => p.kind === 'reward').length,
+        maxPerDay: Math.max(0, ...perDay.values()), bonusDays: this.quests('bonus').length,
+        bosses: this.quests('boss').length, goals: this.quests('goal').length, challenges: this.quests('challenge').length,
+      }),
+      log,
+      activity,
+      daily: {
+        total: todays.length,
+        done: todays.filter(q => this.isDone(q)).length,
+        bonus: this.bonusReward(),
+        bonusEarned: this.hasRef(`bonus:${today}`),
+      },
+      chest: chest ? { xp: chest.xp, gold: chest.gold } : null,
+      freezes: this.shop().freeze,
+      skills: {
+        points,
+        list: G.SKILLS.map(s => ({ ...s, learned: learned.has(s.id), available: !learned.has(s.id) && lvl.level >= s.level && points > 0 })),
+      },
+    };
+  }
+
+  state() {
+    return {
+      profile: this.profile(),
+      quests: [...this.d.quests].sort((a, b) => a.sort - b.sort || b.createdAt - a.createdAt).map(q => this.questDto(q)),
+      goals: [...this.d.goals].sort((a, b) => b.createdAt - a.createdAt).map(g => this.goalDto(g)),
+      rewards: [...this.d.rewards].sort((a, b) => a.cost - b.cost || a.id - b.id),
+      week: this.week(),
+      shop: this.shop(),
+    };
+  }
+
+  // ---------- квесты ----------
+
+  private normalizeChecklist(items: { text: string; done?: boolean }[] | undefined): Checklist | null {
+    if (!items?.length) return null;
+    return { day: this.today, items: items.slice(0, 30).map((i, n) => ({ id: n + 1, text: i.text.trim().slice(0, 100), done: !!i.done })).filter(i => i.text) };
+  }
+  private checkGoal(goalId: number | null | undefined) {
+    if (goalId != null) this.findGoal(goalId);
+    return goalId ?? null;
+  }
+
+  createQuest(i: QuestInput) {
+    const minSort = Math.min(0, ...this.d.quests.map(q => q.sort));
+    const q = this.ins('quests', {
+      title: i.title, difficulty: i.difficulty, stat: i.stat, daily: i.daily,
+      days: i.daily ? (i.days || G.ALL_DAYS) : G.ALL_DAYS,
+      due: i.daily ? null : i.due ?? null,
+      remindAt: i.remindAt ?? null,
+      goalId: this.checkGoal(i.goalId),
+      checklist: this.normalizeChecklist(i.checklist),
+      sort: minSort - 1,
+      createdAt: this.now(),
+    });
+    return { quest: this.questDto(q) };
+  }
+
+  updateQuest(id: number, i: Partial<QuestInput>) {
+    const q = this.findQuest(id);
+    const patch: Partial<QuestRow> = {};
+    if (i.title !== undefined) patch.title = i.title;
+    if (i.difficulty !== undefined) patch.difficulty = i.difficulty;
+    if (i.stat !== undefined) patch.stat = i.stat;
+    if (i.daily !== undefined) patch.daily = i.daily;
+    if (i.days !== undefined) patch.days = i.days || G.ALL_DAYS;
+    if (i.due !== undefined) patch.due = i.due;
+    if (i.remindAt !== undefined) patch.remindAt = i.remindAt;
+    if (i.goalId !== undefined) patch.goalId = this.checkGoal(i.goalId);
+    if (i.checklist !== undefined) patch.checklist = this.normalizeChecklist(i.checklist);
+    if ((patch.daily ?? q.daily) && q.due) patch.due = null;
+    this.upd('quests', q, patch);
+    return { quest: this.questDto(q) };
+  }
+
+  /** Отметить пункт чек-листа. Для повторяющихся квестов отметки сбрасываются каждый день. */
+  toggleStep(id: number, stepId: number, done: boolean) {
+    const q = this.findQuest(id);
+    if (!q.checklist) throw notFound('Пункт не найден');
+    const fresh = q.daily && q.checklist.day !== this.today;
+    const items = q.checklist.items.map(s => ({ ...s, done: s.id === stepId ? done : fresh ? false : s.done }));
+    if (!items.some(s => s.id === stepId)) throw notFound('Пункт не найден');
+    this.upd('quests', q, { checklist: { day: this.today, items } });
+    return { quest: this.questDto(q) };
+  }
+
+  deleteQuest(id: number) {
+    const q = this.findQuest(id);
+    for (const c of this.d.completions) if (c.questId === id) c.questId = null;
+    this.del('quests', q);
+    return {};
+  }
+
+  reorder(ids: number[]) {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    const rest = this.d.quests.filter(q => !pos.has(q.id)).sort((a, b) => a.sort - b.sort);
+    rest.forEach((q, i) => pos.set(q.id, ids.length + i));
+    for (const q of this.d.quests) {
+      const s = pos.get(q.id)!;
+      if (q.sort !== s) this.upd('quests', q, { sort: s });
+    }
+    return {};
+  }
+
+  complete(id: number) {
+    const q = this.findQuest(id);
+    if (this.isDone(q)) throw new GameError(409, 'Квест уже выполнен', 'already_done');
+    const { today } = this;
+    const before = this.level().level;
+    const r = this.rewardFor(q);
+    const t = this.now();
+    this.ins('completions', { questId: q.id, title: q.title, difficulty: q.difficulty, stat: q.stat, xp: r.xp, gold: r.gold, day: today, kind: 'quest', ref: null, createdAt: t });
+    let xp = r.xp;
+    let gold = r.gold;
+
+    // Сундук за первый квест дня.
+    let chest: G.ChestLoot | null = null;
+    if (!this.hasRef(`chest:${today}`)) {
+      chest = G.rollChest(this.rnd, this.has('lucky'));
+      this.ins('completions', { questId: null, title: `Сундук дня: ${chest.label}`, difficulty: 0, stat: '', xp: chest.xp, gold: chest.gold, day: today, kind: 'chest', ref: `chest:${today}`, createdAt: t + 1 });
+      xp += chest.xp; gold += chest.gold;
+    }
+
+    // Бонус дня за все квесты на сегодня.
+    let bonus = false;
+    if (this.isScheduledToday(q) && this.todays().every(x => this.isDone(x)) && !this.hasRef(`bonus:${today}`)) {
+      const b = this.bonusReward();
+      this.ins('completions', { questId: null, title: G.DAILY_BONUS.title, difficulty: 0, stat: '', xp: b.xp, gold: b.gold, day: today, kind: 'bonus', ref: `bonus:${today}`, createdAt: t + 2 });
+      xp += b.xp; gold += b.gold; bonus = true;
+    }
+
+    // Большая цель: все её шаги выполнены.
+    let goal: { title: string; xp: number; gold: number } | null = null;
+    if (q.goalId != null && !q.daily && !this.hasRef(`goal:${q.goalId}`)) {
+      const g = this.d.goals.find(x => x.id === q.goalId);
+      const steps = this.goalQuests(q.goalId);
+      if (g && steps.every(s => this.isDone(s))) {
+        const gr = this.goalReward(steps.length);
+        this.ins('completions', { questId: null, title: `Цель достигнута: ${g.title}`, difficulty: 0, stat: '', xp: gr.xp, gold: gr.gold, day: today, kind: 'goal', ref: `goal:${g.id}`, createdAt: t + 3 });
+        xp += gr.xp; gold += gr.gold; goal = { title: g.title, ...gr };
+      }
+    }
+
+    const after = this.level().level;
+    return { quest: this.questDto(q), gained: { xp, gold, base: r, chest, bonus, goal }, levelUp: after > before ? after : null };
+  }
+
+  uncomplete(id: number) {
+    const q = this.findQuest(id);
+    const { today } = this;
+    const mine = this.d.completions.filter(c => c.questId === q.id && c.kind === 'quest' && (!q.daily || c.day === today));
+    const last = mine.sort((a, b) => a.createdAt - b.createdAt || a.id - b.id).pop();
+    if (!last) throw new GameError(409, 'Квест ещё не выполнен', 'not_done');
+    this.del('completions', last);
+    // Забираем награды, которые больше не заслужены.
+    const drop = (ref: string) => { const c = this.d.completions.find(x => x.ref === ref); if (c) this.del('completions', c); };
+    if (this.isScheduledToday(q)) drop(`bonus:${today}`);
+    if (!this.d.completions.some(c => c.kind === 'quest' && c.day === today)) drop(`chest:${today}`);
+    if (q.goalId != null && !q.daily) drop(`goal:${q.goalId}`);
+    return { quest: this.questDto(q) };
+  }
+
+  // ---------- цели ----------
+
+  createGoal(title: string) {
+    return { goal: this.goalDto(this.ins('goals', { title, createdAt: this.now() })) };
+  }
+  updateGoal(id: number, title: string) {
+    const g = this.findGoal(id);
+    this.upd('goals', g, { title });
+    return { goal: this.goalDto(g) };
+  }
+  deleteGoal(id: number) {
+    const g = this.findGoal(id);
+    for (const q of this.d.quests) if (q.goalId === id) q.goalId = null;
+    this.del('goals', g);
+    return {};
+  }
+
+  // ---------- награды и магазин ----------
+
+  createReward(i: { title: string; cost: number }) {
+    return { reward: this.ins('rewards', { ...i, createdAt: this.now() }) };
+  }
+  updateReward(id: number, i: Partial<{ title: string; cost: number }>) {
+    const r = this.findReward(id);
+    this.upd('rewards', r, i);
+    return { reward: r };
+  }
+  deleteReward(id: number) {
+    const r = this.findReward(id);
+    for (const p of this.d.purchases) if (p.rewardId === id) p.rewardId = null;
+    this.del('rewards', r);
+    return {};
+  }
+
+  private pay(cost: number, row: Omit<NewRow<'purchases'>, 'cost' | 'day' | 'createdAt' | 'usedDay'>) {
+    const gold = this.balance();
+    if (gold < cost) throw new GameError(409, `Не хватает ${cost - gold} монет`, 'not_enough_gold');
+    return this.ins('purchases', { ...row, cost, day: this.today, usedDay: null, createdAt: this.now() });
+  }
+
+  buyReward(id: number) {
+    const r = this.findReward(id);
+    return { purchaseId: this.pay(r.cost, { kind: 'reward', rewardId: r.id, item: null, title: r.title }).id };
+  }
+
+  buyItem(itemId: string) {
+    const item = G.ITEMS.find(i => i.id === itemId);
+    if (!item) throw notFound('Предмет не найден');
+    if (this.d.purchases.some(p => p.kind === 'item' && p.item === itemId)) throw new GameError(409, 'Уже куплено', 'owned');
+    const p = this.pay(item.cost, { kind: 'item', rewardId: null, item: item.id, title: item.title });
+    this.equip(item.slot, item.id);
+    return { purchaseId: p.id };
+  }
+
+  equip(slot: Slot, itemId: string | null) {
+    if (itemId) {
+      const item = G.ITEMS.find(i => i.id === itemId);
+      if (!item || item.slot !== slot) throw notFound('Предмет не найден');
+      if (!this.d.purchases.some(p => p.kind === 'item' && p.item === itemId)) throw new GameError(409, 'Сначала купите предмет', 'not_owned');
+    }
+    const equipped = { ...this.d.user.equipped, [slot]: itemId ?? undefined };
+    if (!itemId) delete equipped[slot];
+    this.d.user.equipped = equipped;
+    this.sink.updateUser({ equipped });
+    return {};
+  }
+
+  buyFreeze() {
+    if (this.shop().freeze.owned >= G.FREEZE.max) throw new GameError(409, `Можно держать не больше ${G.FREEZE.max} заморозок`, 'limit');
+    return { purchaseId: this.pay(this.freezeCost(), { kind: 'freeze', rewardId: null, item: null, title: 'Заморозка серии' }).id };
+  }
+
+  cancelPurchase(id: number) {
+    const p = this.d.purchases.find(x => x.id === id);
+    if (!p) throw notFound('Покупка не найдена');
+    if (p.usedDay) throw new GameError(409, 'Заморозка уже потрачена', 'used');
+    if (p.kind === 'item' && p.item) {
+      const item = G.ITEMS.find(i => i.id === p.item);
+      if (item && this.d.user.equipped[item.slot] === item.id) this.equip(item.slot, null);
+    }
+    this.del('purchases', p);
+    return {};
+  }
+
+  // ---------- герой ----------
+
+  learnSkill(id: string) {
+    const s = G.SKILLS.find(x => x.id === id);
+    if (!s) throw notFound('Навык не найден');
+    const skill = this.profile().skills.list.find(x => x.id === id)!;
+    if (skill.learned) throw new GameError(409, 'Навык уже изучен', 'learned');
+    if (this.level().level < s.level) throw new GameError(409, `Навык откроется на ${s.level} уровне`, 'locked');
+    if (!skill.available) throw new GameError(409, 'Нет свободных очков навыков', 'no_points');
+    this.d.skills.push(id);
+    this.sink.addSkill(id);
+    return {};
+  }
+
+  setUser(patch: { name?: string; hero?: string }) {
+    Object.assign(this.d.user, patch);
+    this.sink.updateUser(patch);
+    return {};
+  }
+
+  // ---------- неделя ----------
+
+  claimChallenge(key: string) {
+    const w = this.week();
+    const c = w.challenges.find(x => x.key === key);
+    if (!c) throw notFound('Испытание не найдено');
+    if (c.claimed) throw new GameError(409, 'Награда уже получена', 'claimed');
+    if (c.progress < c.target) throw new GameError(409, 'Испытание ещё не пройдено', 'not_ready');
+    this.ins('completions', { questId: null, title: `Испытание: ${c.title}`, difficulty: 0, stat: '', ...c.reward, day: this.today, kind: 'challenge', ref: `challenge:${w.weekStart}:${key}`, createdAt: this.now() });
+    return { gained: c.reward };
+  }
+
+  claimBoss() {
+    const w = this.week();
+    if (w.boss.claimed) throw new GameError(409, 'Награда уже получена', 'claimed');
+    if (!w.boss.defeated) throw new GameError(409, 'Босс ещё не побеждён', 'not_ready');
+    this.ins('completions', { questId: null, title: `Побеждён босс: ${w.boss.name}`, difficulty: 0, stat: '', ...G.BOSS_REWARD, day: this.today, kind: 'boss', ref: `boss:${w.weekStart}`, createdAt: this.now() });
+    return { gained: G.BOSS_REWARD };
+  }
+}
+
+/** Стартовые примеры для нового игрока. */
+export function seed(game: Game) {
+  const quests: [string, number, Stat, boolean][] = [
+    ['Выпить 2 литра воды', 0, 'body', true],
+    ['Прочитать 20 страниц', 1, 'mind', true],
+    ['10 минут без телефона перед сном', 0, 'spirit', true],
+    ['Пробежать 5 км', 2, 'body', false],
+    ['Разобрать рабочую почту', 1, 'skill', false],
+  ];
+  for (const [title, difficulty, stat, daily] of [...quests].reverse()) game.createQuest({ title, difficulty, stat, daily });
+  for (const [title, cost] of [['Серия любимого сериала', 30], ['Вкусный кофе', 50], ['Вечер видеоигр', 120]] as const) game.createReward({ title, cost });
+}
+
+export type GameState = ReturnType<Game['state']>;
+export type CompleteResult = ReturnType<Game['complete']>;
+export type { ItemId };
+
+/**
+ * Sink для данных в памяти (автономная версия и тесты): движок сам меняет `data`,
+ * здесь только выдаются новые id и сообщается об изменениях.
+ */
+export function memorySink(data: Data, onChange: () => void = () => {}): Sink {
+  let last = Math.max(0, ...(['quests', 'goals', 'completions', 'rewards', 'purchases'] as const).flatMap(t => data[t].map(r => r.id)));
+  return {
+    insert() { last++; queueMicrotask(onChange); return last; },
+    update() { queueMicrotask(onChange); },
+    remove() { queueMicrotask(onChange); },
+    updateUser() { queueMicrotask(onChange); },
+    addSkill() { queueMicrotask(onChange); },
+  };
+}
+
+export const emptyData = (): Data => ({ user: { name: '', hero: null, equipped: {} }, skills: [], quests: [], goals: [], completions: [], rewards: [], purchases: [] });

@@ -71,6 +71,77 @@ const MIGRATIONS: string[] = [
   `,
   // v3: выбранный герой (NULL — ещё не выбран, фронтенд предложит выбрать).
   `ALTER TABLE users ADD COLUMN hero TEXT;`,
+  // v4: цели, расписание и напоминания, чек-листы, порядок, магазин, навыки, неделя, пуш-уведомления.
+  `
+  CREATE TABLE goals (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX goals_user ON goals(user_id);
+
+  ALTER TABLE quests ADD COLUMN days INTEGER NOT NULL DEFAULT 127;
+  ALTER TABLE quests ADD COLUMN due TEXT;
+  ALTER TABLE quests ADD COLUMN remind_at TEXT;
+  ALTER TABLE quests ADD COLUMN goal_id INTEGER REFERENCES goals(id) ON DELETE SET NULL;
+  ALTER TABLE quests ADD COLUMN checklist TEXT;
+  ALTER TABLE quests ADD COLUMN sort INTEGER NOT NULL DEFAULT 0;
+
+  -- Новые виды наград требуют снять старое ограничение kind: пересоздаём таблицу.
+  CREATE TABLE completions_new (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    quest_id   INTEGER REFERENCES quests(id) ON DELETE SET NULL,
+    title      TEXT NOT NULL,
+    difficulty INTEGER NOT NULL,
+    stat       TEXT NOT NULL,
+    xp         INTEGER NOT NULL,
+    gold       INTEGER NOT NULL,
+    day        TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'quest' CHECK (kind IN ('quest','bonus','chest','challenge','boss','goal')),
+    ref        TEXT,
+    created_at INTEGER NOT NULL
+  );
+  INSERT INTO completions_new (id, user_id, quest_id, title, difficulty, stat, xp, gold, day, kind, ref, created_at)
+    SELECT id, user_id, quest_id, title, difficulty, stat, xp, gold, day, kind,
+           CASE WHEN kind = 'bonus' THEN 'bonus:' || day END, created_at
+    FROM completions;
+  DROP TABLE completions;
+  ALTER TABLE completions_new RENAME TO completions;
+  CREATE INDEX completions_user_day ON completions(user_id, day);
+  CREATE INDEX completions_quest ON completions(quest_id, day);
+  CREATE UNIQUE INDEX completions_ref ON completions(user_id, ref) WHERE ref IS NOT NULL;
+
+  ALTER TABLE purchases ADD COLUMN kind TEXT NOT NULL DEFAULT 'reward';
+  ALTER TABLE purchases ADD COLUMN item TEXT;
+  ALTER TABLE purchases ADD COLUMN used_day TEXT;
+
+  ALTER TABLE users ADD COLUMN equipped TEXT NOT NULL DEFAULT '{}';
+
+  CREATE TABLE user_skills (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    skill   TEXT NOT NULL,
+    PRIMARY KEY (user_id, skill)
+  );
+
+  CREATE TABLE push_subscriptions (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint   TEXT NOT NULL UNIQUE,
+    p256dh     TEXT NOT NULL,
+    auth       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE reminder_log (
+    quest_id INTEGER NOT NULL REFERENCES quests(id) ON DELETE CASCADE,
+    day      TEXT NOT NULL,
+    PRIMARY KEY (quest_id, day)
+  );
+
+  CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `,
 ];
 
 export function openDb(file: string): DB {
@@ -84,12 +155,16 @@ export function openDb(file: string): DB {
 
 function migrate(db: DB) {
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  if (user_version >= MIGRATIONS.length) return;
+  // Пересоздание таблиц в миграциях требует отключить внешние ключи на время миграции.
+  db.exec('PRAGMA foreign_keys = OFF');
   for (let v = user_version; v < MIGRATIONS.length; v++) {
     tx(db, () => {
       db.exec(MIGRATIONS[v]);
       db.exec(`PRAGMA user_version = ${v + 1}`);
     });
   }
+  db.exec('PRAGMA foreign_keys = ON');
 }
 
 /** Выполнить функцию в транзакции. */

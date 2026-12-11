@@ -6,6 +6,7 @@ import { HttpError } from '../errors.js';
 import { deleteMeSchema, loginSchema, passwordSchema, registerSchema, updateMeSchema } from '../schemas.js';
 import { createUser, deleteUser, findUserByEmail, findUser, setPassword, updateUser } from '../service.js';
 import { ctx, requireAuth, signToken } from '../auth.js';
+import { localDay } from '../game.js';
 
 const publicUser = (u: { id: number; name: string; email: string; tz: string; hero: string | null }) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz, hero: u.hero });
 
@@ -19,7 +20,8 @@ export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
     const body = registerSchema.parse(req.body);
     if (findUserByEmail(db, body.email)) throw new HttpError(409, 'Этот email уже зарегистрирован', 'email_taken');
     const passwordHash = await bcrypt.hash(body.password, 10);
-    const user = createUser(db, { email: body.email, name: body.name, passwordHash, tz: body.tz ?? 'UTC' });
+    const tz = body.tz ?? 'UTC';
+    const user = createUser(db, { email: body.email, name: body.name, passwordHash, tz, today: localDay(tz) });
     res.status(201).json({ token: signToken(user.id), user: publicUser(user) });
   });
 

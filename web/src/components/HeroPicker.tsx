@@ -5,13 +5,15 @@ import { Sheet } from './Sheet';
 
 interface Props {
   current?: string | null;
+  equipped?: Partial<Record<string, string>>;
+  petStage?: number;
   level: number;
   first?: boolean;
   onPick: (id: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function HeroPicker({ current, level, first, onPick, onClose }: Props) {
+export function HeroPicker({ current, equipped, petStage, level, first, onPick, onClose }: Props) {
   const [sel, setSel] = useState(current ?? HEROES[0].id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -26,11 +28,11 @@ export function HeroPicker({ current, level, first, onPick, onClose }: Props) {
     <Sheet onClose={first ? () => {} : onClose}>
       <h3>{first ? 'Выбери своего героя' : 'Сменить героя'}</h3>
       <div className="picked">
-        <div className="picked-ava"><Avatar hero={sel} level={level} progress={0} ring={false} /></div>
+        <div className="picked-ava"><Avatar hero={sel} level={level} progress={0} ring={false} equipped={equipped} petStage={petStage} /></div>
         <div>
           <b className="display">{hero.name}</b>
           <p>{hero.tagline}</p>
-          <small>Любимая характеристика: {STATS.find(s => s.key === hero.stat)?.name}</small>
+          <small>+20% опыта за квесты на «{STATS.find(s => s.key === hero.stat)?.name}»</small>
         </div>
       </div>
       <div className="heroes" role="radiogroup" aria-label="Герои">

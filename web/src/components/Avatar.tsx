@@ -211,22 +211,103 @@ export const HEROES: HeroDef[] = [
 
 export const heroById = (id?: string | null) => HEROES.find(h => h.id === id) ?? HEROES[0];
 
-export function Avatar({ level, progress, hero, ring = true }: { level: number; progress: number; hero?: string | null; ring?: boolean }) {
+const CAPES: Record<string, { fill: string; edge?: string; stars?: boolean }> = {
+  'cape-red': { fill: '#d64545' },
+  'cape-night': { fill: '#22324d', stars: true },
+  'cape-royal': { fill: '#6b5bd6', edge: GOLD },
+  'cape-gold': { fill: '#ffc21a', edge: '#fff3b0' },
+};
+const AURAS: Record<string, string> = { 'aura-forest': '#7fe3c0', 'aura-frost': '#8fd3ff', 'aura-flame': '#ff8a3d' };
+const FRAMES: Record<string, string> = { 'frame-silver': '#c9d6df', 'frame-ruby': '#e0435a', 'frame-rainbow': 'url(#rainbow)' };
+
+/** Питомцы (растут вместе с серией дней: stage 0–2). */
+function Pet({ id, stage, x = 22, y = 90 }: { id: string; stage: number; x?: number; y?: number }) {
+  const k = [0.8, 1, 1.18][stage];
+  const body = {
+    'pet-slime': <>
+      <path d="M-9 6q0-14 9-14t9 14z" fill="#7fe3c0" />
+      <ellipse cx="-3" cy="-1" rx="2.5" ry="3" fill="#fff" /><ellipse cx="3" cy="-1" rx="2.5" ry="3" fill="#fff" />
+      <circle cx="-3" cy="0" r="1.3" fill={INK} /><circle cx="3" cy="0" r="1.3" fill={INK} />
+      <ellipse cx="-5" cy="-5" rx="2" ry="1" fill="#fff" opacity=".6" />
+    </>,
+    'pet-owl': <>
+      <ellipse cx="0" cy="0" rx="8" ry="9" fill="#9a6a3a" />
+      <ellipse cx="0" cy="3" rx="5" ry="5" fill="#e8c9a0" />
+      <path d="M-7-7l2-4 3 3zM7-7l-2-4-3 3z" fill="#9a6a3a" />
+      <circle cx="-3.5" cy="-3" r="3" fill="#fff" /><circle cx="3.5" cy="-3" r="3" fill="#fff" />
+      <circle cx="-3.5" cy="-3" r="1.5" fill={INK} /><circle cx="3.5" cy="-3" r="1.5" fill={INK} />
+      <path d="M-1 0l1 2 1-2z" fill={GOLD} />
+    </>,
+    'pet-fox': <>
+      <path d="M6 4q12 0 10-10-3 6-10 4z" fill="#f2a65a" /><path d="M14-5q1 2-1 3l-2-2z" fill="#fff" />
+      <ellipse cx="0" cy="3" rx="7" ry="5" fill="#f2a65a" />
+      <circle cx="-2" cy="-4" r="6" fill="#f2a65a" />
+      <path d="M-7-7l1-6 4 4zM3-7l-1-6-4 4z" fill="#f2a65a" />
+      <path d="M-6-2q4 5 8 0z" fill="#fff" />
+      <circle cx="-4.5" cy="-5" r="1" fill={INK} /><circle cx="0.5" cy="-5" r="1" fill={INK} /><circle cx="-2" cy="-2" r="1" fill={INK} />
+    </>,
+    'pet-dragon': <>
+      <path d="M-4-2q-12-8-10 4 4-3 10 0zM4-2q12-8 10 4-4-3-10 0z" fill="#9b7bf0" />
+      <ellipse cx="0" cy="2" rx="7" ry="7" fill="#6b5bd6" />
+      <ellipse cx="0" cy="4" rx="4" ry="4" fill="#c9b8ff" />
+      <path d="M-4-6l-1-4 3 2zM4-6l1-4-3 2z" fill={GOLD} />
+      <circle cx="-2.5" cy="-1" r="1.3" fill={GOLD} /><circle cx="2.5" cy="-1" r="1.3" fill={GOLD} />
+    </>,
+  }[id];
+  if (!body) return null;
+  return (
+    <g transform={`translate(${x} ${y - 8 * k}) scale(${k})`}>
+      <ellipse cx="0" cy={10} rx="9" ry="2" fill="#000" opacity=".3" />
+      {body}
+      {stage === 2 && <path d="M10-12l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill={GOLD} />}
+    </g>
+  );
+}
+
+export interface AvatarProps {
+  level: number;
+  progress: number;
+  hero?: string | null;
+  ring?: boolean;
+  equipped?: Partial<Record<string, string>>;
+  petStage?: number;
+}
+
+export function Avatar({ level, progress, hero, ring = true, equipped = {}, petStage = 0 }: AvatarProps) {
   const h = heroById(hero);
   const tier = Math.min(4, Math.floor((level - 1) / 3));
   const R = 52;
   const C = 2 * Math.PI * R;
   const arms = h.arms ?? h.skin;
+  const cape = equipped.cape ? CAPES[equipped.cape] : undefined;
+  const aura = equipped.aura ? AURAS[equipped.aura] : undefined;
+  const frame = equipped.frame ? FRAMES[equipped.frame] : undefined;
   return (
     <svg viewBox="0 0 120 120" aria-hidden="true">
-      <circle cx="60" cy="60" r={R} fill="#0a2a25" stroke={ring ? '#1d5a50' : 'none'} strokeWidth="8" />
+      <defs>
+        <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ff6b5a" /><stop offset=".33" stopColor="#ffd23f" />
+          <stop offset=".66" stopColor="#7fe3c0" /><stop offset="1" stopColor="#6b5bd6" />
+        </linearGradient>
+        {aura && <radialGradient id={`aura-${equipped.aura}`}><stop offset=".45" stopColor={aura} stopOpacity=".55" /><stop offset="1" stopColor={aura} stopOpacity="0" /></radialGradient>}
+      </defs>
+      <circle cx="60" cy="60" r={R} fill="#0a2a25" stroke={frame ?? (ring ? '#1d5a50' : 'none')} strokeWidth="8" />
       {ring && (
         <circle cx="60" cy="60" r={R} fill="none" stroke={GOLD} strokeWidth="8" strokeLinecap="round"
           strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(1, Math.max(0, progress)))}
-          transform="rotate(-90 60 60)" style={{ transition: 'stroke-dashoffset .6s' }} />
+          transform="rotate(-90 60 60)" style={{ transition: 'stroke-dashoffset .6s' }} opacity={frame ? 0.9 : 1} />
       )}
       {tier >= 4 && <circle cx="60" cy="58" r="44" fill={GOLD} opacity=".16" />}
+      {aura && <>
+        <circle cx="60" cy="60" r="46" fill={`url(#aura-${equipped.aura})`} />
+        <circle cx="30" cy="34" r="2" fill={aura} /><circle cx="92" cy="44" r="1.6" fill={aura} /><circle cx="88" cy="84" r="2.2" fill={aura} />
+      </>}
       <ellipse cx="60" cy="96" rx="22" ry="4" fill="#000" opacity=".3" />
+      {cape && <>
+        <path d="M42 52h36l10 42H32z" fill={cape.fill} />
+        {cape.edge && <path d="M32 94h56" stroke={cape.edge} strokeWidth="3" />}
+        {cape.stars && <><circle cx="38" cy="86" r="1.2" fill="#fff" /><circle cx="82" cy="80" r="1" fill="#fff" /><circle cx="84" cy="90" r="1.2" fill={GOLD} /></>}
+      </>}
       {h.back}
       {h.robe
         ? <path d="M44 52h32l6 42H38z" fill={h.body} />
@@ -252,8 +333,25 @@ export function Avatar({ level, progress, hero, ring = true }: { level: number; 
       {tier >= 4 && <>
         <circle cx="24" cy="40" r="1.8" fill={GOLD} />
         <circle cx="100" cy="76" r="1.5" fill={GOLD} />
-        <circle cx="30" cy="86" r="1.2" fill={GOLD} />
       </>}
+      {equipped.pet && <Pet id={equipped.pet} stage={petStage} />}
+    </svg>
+  );
+}
+
+/** Маленькая иконка предмета для магазина. */
+export function ItemIcon({ id }: { id: string }) {
+  const slot = id.split('-')[0];
+  return (
+    <svg viewBox="0 0 44 44" aria-hidden="true">
+      <circle cx="22" cy="22" r="20" fill="#0a2a25" stroke={slot === 'frame' ? FRAMES[id] : 'none'} strokeWidth="4" />
+      <defs><linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#ff6b5a" /><stop offset=".33" stopColor="#ffd23f" /><stop offset=".66" stopColor="#7fe3c0" /><stop offset="1" stopColor="#6b5bd6" />
+      </linearGradient></defs>
+      {slot === 'pet' && <g transform="translate(22 22) scale(1.35) translate(-22 -22)"><Pet id={id} stage={1} x={22} y={30} /></g>}
+      {slot === 'cape' && <path d="M14 10h16l6 26H8z" fill={CAPES[id].fill} stroke={CAPES[id].edge ?? 'none'} strokeWidth="2" />}
+      {slot === 'aura' && <><circle cx="22" cy="22" r="13" fill={AURAS[id]} opacity=".45" /><circle cx="22" cy="22" r="7" fill={AURAS[id]} /></>}
+      {slot === 'frame' && <circle cx="22" cy="22" r="9" fill="#174640" />}
     </svg>
   );
 }

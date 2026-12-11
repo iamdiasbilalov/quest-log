@@ -1,69 +1,75 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, isLocal, setUnauthorizedHandler, token } from './api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, isLocal, setUnauthorizedHandler, token, type Res } from './api';
 import { connectCloud, onExternalChange } from './local/store';
-import type { Profile, Quest, Reward } from './types';
+import { Ctx, fly, type GameCtx } from './game';
+import { play } from './sound';
+import type { GameState, Goal, Quest, Reward } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { HeroHeader } from './components/HeroHeader';
 import { QuestSheet } from './components/QuestSheet';
 import { RewardSheet } from './components/RewardSheet';
-import { Sheet } from './components/Sheet';
-import { AccountSheet } from './components/AccountSheet';
 import { HeroPicker } from './components/HeroPicker';
-import { HeroTab, QuestsTab, RewardsTab, TabBar, type Tab } from './components/Tabs';
+import { SettingsSheet } from './components/SettingsSheet';
+import { Celebrate } from './components/Celebrate';
+import { QuestsTab } from './components/QuestsTab';
+import { GoalSheet, GoalsTab } from './components/GoalsTab';
+import { WeekTab } from './components/WeekTab';
+import { ShopTab } from './components/ShopTab';
+import { HeroTab } from './components/HeroTab';
+import { TabBar, type Tab } from './components/TabBar';
 
 type Modal =
-  | { kind: 'quest'; quest?: Quest }
+  | { kind: 'quest'; quest?: Quest; preset?: { goalId?: number } }
+  | { kind: 'goal'; goal?: Goal }
   | { kind: 'reward'; reward?: Reward }
-  | { kind: 'level'; level: number; rank: string }
-  | { kind: 'account' }
+  | { kind: 'celebrate'; type: 'level' | 'goal'; title: string; text: string }
+  | { kind: 'settings' }
   | { kind: 'hero'; first?: boolean }
   | null;
 
 interface Toast { text: string; undo?: () => void }
 
-function fly(el: HTMLElement, text: string) {
-  const r = el.getBoundingClientRect();
-  const f = document.createElement('div');
-  f.className = 'fly';
-  f.textContent = text;
-  f.style.left = `${r.left + r.width / 2 - 30}px`;
-  f.style.top = `${r.top - 10}px`;
-  document.body.appendChild(f);
-  setTimeout(() => f.remove(), 1200);
-}
-
 export function App() {
   const [authed, setAuthed] = useState(isLocal || !!token.get());
+  const [s, setS] = useState<GameState | null>(null);
+  const [email, setEmail] = useState<string>();
   const [cloud, setCloud] = useState(false);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [quests, setQuests] = useState<Quest[]>([]);
-  const [rewards, setRewards] = useState<Reward[]>([]);
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<Tab>('quests');
   const [modal, setModal] = useState<Modal>(null);
-  const [toast, setToast] = useState<Toast | null>(null);
+  const [toastMsg, setToast] = useState<Toast | null>(null);
   const [busy, setBusy] = useState<Set<number>>(new Set());
   const toastTimer = useRef<number>(undefined);
 
-  const showToast = useCallback((t: Toast) => {
-    setToast(t);
+  const toast = useCallback((text: string, undo?: () => void) => {
+    setToast({ text, undo });
     clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 4000);
+    toastTimer.current = window.setTimeout(() => setToast(null), 4500);
   }, []);
-  const fail = useCallback((e: unknown) => showToast({ text: (e as Error).message }), [showToast]);
+
+  const run = useCallback(async <T extends Res>(p: Promise<T>): Promise<T | null> => {
+    try {
+      const r = await p;
+      setS(r.state);
+      if (r.freezesUsed) toast(`Заморозка спасла серию (${r.freezesUsed} дн.)`);
+      return r;
+    } catch (e) {
+      toast((e as Error).message);
+      return null;
+    }
+  }, [toast]);
 
   const load = useCallback(async () => {
-    try {
-      const s = await api.state();
-      setProfile(s.profile); setQuests(s.quests); setRewards(s.rewards); setLoadError('');
-    } catch (e) {
-      setLoadError((e as Error).message);
-    }
+    try { setS(await api.state()); setLoadError(''); }
+    catch (e) { setLoadError((e as Error).message); }
   }, []);
 
-  useEffect(() => { setUnauthorizedHandler(() => { setAuthed(false); setProfile(null); }); }, []);
+  useEffect(() => { setUnauthorizedHandler(() => { setAuthed(false); setS(null); }); }, []);
   useEffect(() => { if (authed) load(); }, [authed, load]);
-  // Автономный режим: подтянуть прогресс из аккаунта Claude, если он новее локального.
+  useEffect(() => {
+    if (!authed || isLocal) return;
+    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token.get()}` } }).then(r => r.ok ? r.json() : null).then(u => u && setEmail(u.email)).catch(() => {});
+  }, [authed]);
   useEffect(() => {
     if (!isLocal) return;
     onExternalChange(load);
@@ -76,126 +82,109 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [authed, load]);
 
-  // Новому игроку сразу предлагаем выбрать героя.
-  const heroMissing = !!profile && !profile.user.hero;
+  const heroMissing = !!s && !s.profile.user.hero;
   useEffect(() => { if (heroMissing) setModal(m => m ?? { kind: 'hero', first: true }); }, [heroMissing]);
 
-  const replaceQuest = (q: Quest) => setQuests(list => list.map(x => (x.id === q.id ? q : x)));
-  const withBusy = async (id: number, fn: () => Promise<void>) => {
-    setBusy(s => new Set(s).add(id));
-    try { await fn(); } catch (e) { fail(e); }
-    finally { setBusy(s => { const n = new Set(s); n.delete(id); return n; }); }
-  };
+  const withBusy = useCallback(async (id: number, fn: () => Promise<void>) => {
+    setBusy(b => new Set(b).add(id));
+    try { await fn(); } finally { setBusy(b => { const n = new Set(b); n.delete(id); return n; }); }
+  }, []);
 
-  const toggleQuest = (q: Quest, el: HTMLElement) => withBusy(q.id, async () => {
+  const toggleQuest = useCallback((q: Quest, el: HTMLElement) => withBusy(q.id, async () => {
     if (q.done) {
-      const r = await api.uncomplete(q.id);
-      replaceQuest(r.quest); setProfile(r.profile);
+      if (await run(api.uncomplete(q.id))) play('undo');
       return;
     }
-    const r = await api.complete(q.id);
-    fly(el, `+${r.gained.xp} XP`);
-    navigator.vibrate?.(20);
-    replaceQuest(r.quest); setProfile(r.profile);
-    showToast({
-      text: r.gained.bonus ? `Идеальный день! Бонус +${r.profile.daily.bonus.xp} XP` : `Квест выполнен · +${r.gained.gold} монет`,
-      undo: () => withBusy(q.id, async () => {
-        const u = await api.uncomplete(q.id);
-        replaceQuest(u.quest); setProfile(u.profile);
-      }),
-    });
-    if (r.levelUp) setModal({ kind: 'level', level: r.levelUp, rank: r.profile.rank });
-  });
+    const r = await run(api.complete(q.id));
+    if (!r) return;
+    const g = r.gained;
+    fly(el, `+${g.base.xp} XP`);
+    play(g.chest || g.bonus ? 'chest' : 'complete');
+    const parts = [`+${g.base.gold} монет`];
+    if (g.chest) parts.push(`сундук: ${g.chest.label}`);
+    if (g.bonus) parts.push('бонус дня!');
+    toast(`Квест выполнен · ${parts.join(' · ')}`, () => withBusy(q.id, async () => { if (await run(api.uncomplete(q.id))) play('undo'); }));
+    const p = r.state.profile;
+    if (r.levelUp) {
+      play('level');
+      setModal({ kind: 'celebrate', type: 'level', title: 'Новый уровень!', text: `Звание: ${p.rank}. Получено очко навыка — загляни во вкладку «Герой».${r.levelUp % 3 === 1 ? ' Снаряжение героя стало лучше!' : ''}` });
+    } else if (g.goal) {
+      play('level');
+      setModal({ kind: 'celebrate', type: 'goal', title: 'Цель достигнута!', text: `«${g.goal.title}» — +${g.goal.xp} XP и ${g.goal.gold} монет.` });
+    }
+  }), [run, toast, withBusy]);
 
-  const buy = async (rw: Reward, el: HTMLElement) => {
-    if (profile && profile.gold < rw.cost) return showToast({ text: `Не хватает ${rw.cost - profile.gold} монет — выполни ещё квесты` });
-    try {
-      const r = await api.buy(rw.id);
-      fly(el, `−${rw.cost}`);
-      setProfile(r.profile);
-      showToast({
-        text: `Награда получена: ${rw.title}`,
-        undo: async () => { try { setProfile((await api.cancelPurchase(r.purchaseId)).profile); } catch (e) { fail(e); } },
-      });
-    } catch (e) { fail(e); }
-  };
+  const ctx: GameCtx | null = useMemo(() => s && {
+    s, run, toast, busy, toggleQuest,
+    openQuest: (quest, preset) => setModal({ kind: 'quest', quest, preset }),
+    openGoal: goal => setModal({ kind: 'goal', goal }),
+    openReward: reward => setModal({ kind: 'reward', reward }),
+  }, [s, run, toast, busy, toggleQuest]);
 
-  const logout = () => { token.clear(); setAuthed(false); setProfile(null); setTab('quests'); };
+  const logout = () => { token.clear(); setAuthed(false); setS(null); setModal(null); setTab('quests'); };
 
   if (!authed) return <AuthScreen onDone={() => setAuthed(true)} />;
-  if (!profile) {
+  if (!s || !ctx) {
     return (
       <div className="center">
-        {loadError
-          ? <div><p>{loadError}</p><button className="btn" onClick={load}>Повторить</button></div>
-          : <p className="display">Загрузка героя…</p>}
+        {loadError ? <div><p>{loadError}</p><button className="btn" onClick={load}>Повторить</button></div> : <p className="display">Загрузка героя…</p>}
       </div>
     );
   }
 
+  const p = s.profile;
+  const badges = {
+    week: s.week.challenges.some(c => c.progress >= c.target && !c.claimed) || (s.week.boss.defeated && !s.week.boss.claimed),
+    hero: p.skills.points > 0 && p.skills.list.some(x => x.available),
+  };
+
   return (
-    <div className="app">
-      <HeroHeader p={profile} onAvatar={() => setModal({ kind: 'hero' })} />
-      <main className="wrap">
-        {tab === 'quests' && <QuestsTab quests={quests} daily={profile.daily} busy={busy} onAdd={() => setModal({ kind: 'quest' })}
-          onToggle={toggleQuest} onEdit={q => setModal({ kind: 'quest', quest: q })} />}
-        {tab === 'shop' && <RewardsTab rewards={rewards} gold={profile.gold} onAdd={() => setModal({ kind: 'reward' })}
-          onBuy={buy} onEdit={r => setModal({ kind: 'reward', reward: r })} />}
-        {tab === 'hero' && <HeroTab p={profile} onAccount={() => setModal({ kind: 'account' })} onHero={() => setModal({ kind: 'hero' })} />}
-      </main>
-      <TabBar tab={tab} onChange={t => { setTab(t); window.scrollTo(0, 0); }} />
+    <Ctx.Provider value={ctx}>
+      <div className="app">
+        <HeroHeader p={p} onAvatar={() => setModal({ kind: 'hero' })} />
+        <main className="wrap">
+          {tab === 'quests' && <QuestsTab />}
+          {tab === 'goals' && <GoalsTab />}
+          {tab === 'week' && <WeekTab />}
+          {tab === 'shop' && <ShopTab />}
+          {tab === 'hero' && <HeroTab onHero={() => setModal({ kind: 'hero' })} onSettings={() => setModal({ kind: 'settings' })} />}
+        </main>
+        <TabBar tab={tab} badges={badges} onChange={t => { setTab(t); window.scrollTo(0, 0); }} />
 
-      {modal?.kind === 'quest' && (
-        <QuestSheet quest={modal.quest} onClose={() => setModal(null)}
-          onSave={async input => {
-            if (modal.quest) replaceQuest(await api.updateQuest(modal.quest.id, input));
-            else { const q = await api.createQuest(input); setQuests(list => [q, ...list]); }
-          }}
-          onDelete={modal.quest && (async () => {
-            const id = modal.quest!.id;
-            await api.deleteQuest(id);
-            setQuests(list => list.filter(x => x.id !== id));
-          })} />
-      )}
-      {modal?.kind === 'reward' && (
-        <RewardSheet reward={modal.reward} onClose={() => setModal(null)}
-          onSave={async input => {
-            const r = modal.reward ? await api.updateReward(modal.reward.id, input) : await api.createReward(input);
-            setRewards(list => [...list.filter(x => x.id !== r.id), r].sort((a, b) => a.cost - b.cost || a.id - b.id));
-          }}
-          onDelete={modal.reward && (async () => {
-            const id = modal.reward!.id;
-            await api.deleteReward(id);
-            setRewards(list => list.filter(x => x.id !== id));
-          })} />
-      )}
-      {modal?.kind === 'hero' && (
-        <HeroPicker current={profile.user.hero} level={profile.level} first={modal.first} onClose={() => setModal(null)}
-          onPick={async id => { const u = await api.updateMe({ hero: id }); setProfile(p => p && { ...p, user: u }); }} />
-      )}
-      {modal?.kind === 'account' && (
-        <AccountSheet user={profile.user} local={isLocal} cloud={cloud} onClose={() => setModal(null)}
-          onRenamed={u => setProfile(p => p && { ...p, user: u })}
-          onLogout={() => { setModal(null); logout(); }}
-          onDeleted={() => { setModal(null); logout(); }} />
-      )}
-      {modal?.kind === 'level' && (
-        <Sheet onClose={() => setModal(null)}>
-          <div className="lvl">
-            <h3>Новый уровень!</h3>
-            <div className="big display">{modal.level}</div>
-            <p>Ты стал сильнее. Звание: <b>{modal.rank}</b>.{modal.level % 3 === 1 ? ' Герой получил новое снаряжение!' : ''}</p>
-            <div className="prow"><button className="btn" onClick={() => setModal(null)}>Вперёд!</button></div>
+        {modal?.kind === 'quest' && (
+          <QuestSheet quest={modal.quest} preset={modal.preset} goals={s.goals} perkStat={p.perk?.stat} onClose={() => setModal(null)}
+            onSave={async input => {
+              const r = await (modal.quest ? api.updateQuest(modal.quest.id, input) : api.createQuest(input));
+              setS(r.state);
+            }}
+            onDelete={modal.quest && (async () => { setS((await api.deleteQuest(modal.quest!.id)).state); })} />
+        )}
+        {modal?.kind === 'goal' && (
+          <GoalSheet goal={modal.goal} onClose={() => setModal(null)}
+            onSave={async title => { setS((await (modal.goal ? api.updateGoal(modal.goal.id, title) : api.createGoal(title))).state); }}
+            onDelete={modal.goal && (async () => { setS((await api.deleteGoal(modal.goal!.id)).state); })} />
+        )}
+        {modal?.kind === 'reward' && (
+          <RewardSheet reward={modal.reward} onClose={() => setModal(null)}
+            onSave={async input => { setS((await (modal.reward ? api.updateReward(modal.reward.id, input) : api.createReward(input))).state); }}
+            onDelete={modal.reward && (async () => { setS((await api.deleteReward(modal.reward!.id)).state); })} />
+        )}
+        {modal?.kind === 'hero' && (
+          <HeroPicker current={p.user.hero} equipped={p.user.equipped} petStage={p.petStage} level={p.level} first={modal.first} onClose={() => setModal(null)}
+            onPick={async id => { await api.updateMe({ hero: id }); await load(); }} />
+        )}
+        {modal?.kind === 'settings' && (
+          <SettingsSheet name={p.user.name} email={email} cloud={cloud} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
+        )}
+        {modal?.kind === 'celebrate' && <Celebrate kind={modal.type} title={modal.title} text={modal.text} p={p} onClose={() => setModal(null)} />}
+
+        {toastMsg && (
+          <div className={`toast${toastMsg.undo ? '' : ' solo'}`} role="status">
+            <span>{toastMsg.text}</span>
+            {toastMsg.undo && <button onClick={() => { toastMsg.undo!(); setToast(null); }}>Отменить</button>}
           </div>
-        </Sheet>
-      )}
-
-      {toast && (
-        <div className={`toast${toast.undo ? '' : ' solo'}`} role="status">
-          <span>{toast.text}</span>
-          {toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>Отменить</button>}
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </Ctx.Provider>
   );
 }

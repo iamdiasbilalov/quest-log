@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { HttpError } from './errors.js';
 import { isValidTimeZone, localDay } from './game.js';
 import type { DB } from './db.js';
-import { findUser, type Ctx } from './service.js';
+import { findUser, updateUser, type Ctx } from './service.js';
 
 export function signToken(userId: number): string {
   return jwt.sign({ sub: String(userId) }, config.jwtSecret, { expiresIn: config.jwtTtl as jwt.SignOptions['expiresIn'] });
@@ -34,6 +34,8 @@ export function requireAuth(db: DB) {
     if (!user) return next(new HttpError(401, 'Пользователь не найден', 'unauthorized'));
     const tzHeader = req.header('x-timezone');
     const tz = tzHeader && isValidTimeZone(tzHeader) ? tzHeader : user.tz;
+    // Запоминаем таймзону телефона: по ней приходят напоминания.
+    if (tz !== user.tz) updateUser(db, userId, { tz });
     req.ctx = { db, userId, today: localDay(tz) };
     next();
   };

@@ -1,6 +1,6 @@
 // Сервис-воркер: держит оболочку приложения в кэше, чтобы оно мгновенно открывалось с экрана «Домой».
 // Запросы к API всегда идут в сеть: прогресс хранится только на сервере.
-const CACHE = 'questlog-v2';
+const CACHE = 'questlog-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -42,4 +42,22 @@ self.addEventListener('fetch', e => {
       return res;
     })),
   );
+});
+
+// Напоминания о квестах.
+self.addEventListener('push', e => {
+  let msg = { title: 'Квест-лист', body: 'Пора выполнить квест', tag: 'quest', url: '/' };
+  try { msg = { ...msg, ...e.data.json() }; } catch { /* текст по умолчанию */ }
+  e.waitUntil(self.registration.showNotification(msg.title, {
+    body: msg.body, tag: msg.tag, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: msg.url },
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = e.notification.data?.url || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => new URL(c.url).origin === location.origin);
+    return open ? open.focus() : self.clients.openWindow(url);
+  }));
 });
