@@ -69,6 +69,8 @@ const MIGRATIONS: string[] = [
   ALTER TABLE completions ADD COLUMN kind TEXT NOT NULL DEFAULT 'quest' CHECK (kind IN ('quest','bonus'));
   CREATE INDEX completions_user_kind_day ON completions(user_id, kind, day);
   `,
+  // v3: выбранный герой (NULL — ещё не выбран, фронтенд предложит выбрать).
+  `ALTER TABLE users ADD COLUMN hero TEXT;`,
 ];
 
 export function openDb(file: string): DB {

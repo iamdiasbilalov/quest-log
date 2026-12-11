@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STATS, isValidTimeZone } from './game.js';
+import { HERO_IDS, STATS, isValidTimeZone } from './game.js';
 
 const title = z.string().trim().min(1, 'Введите название').max(120, 'Слишком длинное название');
 const tz = z.string().refine(isValidTimeZone, 'Неизвестная таймзона');
@@ -19,6 +19,7 @@ export const loginSchema = z.object({
 export const updateMeSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   tz: tz.optional(),
+  hero: z.enum(HERO_IDS).optional(),
 });
 
 export const questSchema = z.object({

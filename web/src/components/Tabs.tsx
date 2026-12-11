@@ -118,11 +118,11 @@ function Activity({ data, today }: { data: Profile['activity']; today: string })
   );
 }
 
-export function HeroTab({ p, onAccount }: { p: Profile; onAccount: () => void }) {
+export function HeroTab({ p, onAccount, onHero }: { p: Profile; onAccount: () => void; onHero: () => void }) {
   const max = Math.max(10, ...Object.values(p.stats));
   return (
     <section className="sec">
-      <div className="shead"><h2>Герой</h2><button className="btn ghost" onClick={onAccount}>Аккаунт</button></div>
+      <div className="shead"><h2>Герой</h2><div className="btns"><button className="btn ghost" onClick={onHero}>Сменить героя</button><button className="btn ghost" onClick={onAccount}>Аккаунт</button></div></div>
       <Activity data={p.activity} today={p.today} />
       <div className="grid2">
         {STATS.map(s => (

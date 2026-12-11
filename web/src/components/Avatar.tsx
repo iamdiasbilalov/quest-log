@@ -1,36 +1,259 @@
-/** Пиксельный герой: каждые 3 уровня получает новое снаряжение. Кольцо — прогресс уровня. */
-export function Avatar({ level, progress }: { level: number; progress: number }) {
+import type { ReactNode } from 'react';
+
+/**
+ * Десять героев. У каждого своя внешность и оружие; с уровнем растёт снаряжение:
+ * 4+ — золотая отделка, 7+ — наплечники, 10+ — звезда героя, 13+ — сияние.
+ */
+
+export interface HeroDef {
+  id: string;
+  name: string;
+  tagline: string;
+  stat: 'body' | 'mind' | 'spirit' | 'skill';
+  skin: string;
+  body: string;
+  legs: string;
+  arms?: string;
+  robe?: boolean;
+  /** Слой за персонажем: плащ, оружие за спиной, хвост, волосы. */
+  back?: ReactNode;
+  /** Своя голова вместо обычной (у робота). */
+  head?: ReactNode;
+  /** Слой поверх: шлем, лицо, предметы в руках. */
+  front?: ReactNode;
+}
+
+const BLADE = '#dfe8ee';
+const WOOD = '#8a5a32';
+const GOLD = '#ffd23f';
+const INK = '#0c2a25';
+
+export const HEROES: HeroDef[] = [
+  {
+    id: 'knight', name: 'Рыцарь', tagline: 'Щит и меч. Не отступает.', stat: 'body',
+    skin: '#f2c9a0', body: '#8a99a3', legs: '#4a5560',
+    front: <>
+      <rect x="54" y="52" width="12" height="30" fill="#3a8fd0" />
+      <path d="M44 34a16 16 0 0 1 32 0v4H44z" fill="#b9c6cf" />
+      <rect x="44" y="34" width="32" height="4" fill="#8a99a3" />
+      <path d="M60 22c3-9 12-12 17-9-7 2-11 6-13 11z" fill="#ff6b5a" />
+      <path d="M24 58h20v14c0 8-10 13-10 13s-10-5-10-13z" fill="#3a8fd0" stroke={GOLD} strokeWidth="2" />
+      <path d="M34 62v16M28 68h12" stroke={GOLD} strokeWidth="2" />
+      <rect x="86" y="38" width="5" height="34" fill={BLADE} />
+      <path d="M86 38l2.5-5 2.5 5z" fill={BLADE} />
+      <rect x="81" y="72" width="15" height="4" fill={GOLD} />
+      <rect x="86" y="76" width="5" height="8" fill="#5a3a22" />
+    </>,
+  },
+  {
+    id: 'mage', name: 'Маг', tagline: 'Знание — его сила.', stat: 'mind',
+    skin: '#f2c9a0', body: '#6b5bd6', legs: '#4a3db0', robe: true,
+    back: <>
+      <rect x="28" y="30" width="4" height="62" rx="2" fill={WOOD} />
+      <circle cx="30" cy="27" r="9" fill="#8fd3ff" opacity=".35" />
+      <circle cx="30" cy="27" r="6" fill="#8fd3ff" />
+      <circle cx="28" cy="25" r="2" fill="#fff" />
+    </>,
+    front: <>
+      <path d="M48 44q12 18 24 0v5q-12 16-24 0z" fill="#eef2f5" />
+      <ellipse cx="60" cy="29" rx="21" ry="4.5" fill="#4a3db0" />
+      <path d="M46 29L63 3l11 26z" fill="#6b5bd6" />
+      <circle cx="62" cy="17" r="2.5" fill={GOLD} />
+      <circle cx="56" cy="24" r="1.5" fill={GOLD} />
+      <path d="M44 74h32" stroke={GOLD} strokeWidth="2" />
+    </>,
+  },
+  {
+    id: 'archer', name: 'Лучница', tagline: 'Видит цель — попадает.', stat: 'skill',
+    skin: '#e8b48a', body: '#3f7a4a', legs: '#5a3a22',
+    back: <>
+      <g transform="rotate(18 72 56)">
+        <rect x="68" y="40" width="9" height="26" rx="2" fill={WOOD} />
+        <path d="M70 40v-8M73 40v-10M76 40v-7" stroke="#eef2f5" strokeWidth="2" />
+        <path d="M68.5 32l1.5-3 1.5 3M71.5 30l1.5-3 1.5 3" fill="#ff6b5a" />
+      </g>
+    </>,
+    front: <>
+      <path d="M42 42a18 18 0 0 1 36 0v10h-4V42a14 14 0 0 0-28 0v10h-4z" fill="#2f8f5b" />
+      <path d="M46 30a15 15 0 0 1 28 0c-6-3-22-3-28 0z" fill="#2f8f5b" />
+      <path d="M88 38q16 24 0 48" stroke={WOOD} strokeWidth="4" fill="none" strokeLinecap="round" />
+      <path d="M88 38v48" stroke="#eef2f5" strokeWidth="1.2" />
+      <path d="M44 66h32" stroke="#2f8f5b" strokeWidth="3" />
+    </>,
+  },
+  {
+    id: 'ninja', name: 'Ниндзя', tagline: 'Тихо делает невозможное.', stat: 'skill',
+    skin: '#f2c9a0', body: '#2b2f3a', legs: '#1d2028', arms: '#2b2f3a',
+    back: <>
+      <g transform="rotate(-38 60 66)">
+        <rect x="57" y="34" width="5" height="44" fill={BLADE} />
+        <rect x="55" y="76" width="9" height="3" fill={GOLD} />
+        <rect x="57" y="79" width="5" height="12" fill="#1a1a1a" />
+      </g>
+    </>,
+    front: <>
+      <path d="M45 35a15 15 0 0 1 30 0v1H45z" fill="#2b2f3a" />
+      <path d="M45 42h30v2a15 15 0 0 1-30 0z" fill="#2b2f3a" />
+      <rect x="44" y="31" width="32" height="4" fill="#ff6b5a" />
+      <path d="M76 32l12-5-3 7 5 3-14-2z" fill="#ff6b5a" />
+      <g transform="translate(86 72)">
+        <path d="M0-7l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill={BLADE} />
+        <circle r="1.5" fill="#2b2f3a" />
+      </g>
+    </>,
+  },
+  {
+    id: 'viking', name: 'Викинг', tagline: 'Сила, упорство, ни шагу назад.', stat: 'body',
+    skin: '#f2c9a0', body: '#7a4a2a', legs: '#4a5560',
+    front: <>
+      <path d="M44 52h32v8H44z" fill="#c9b79a" />
+      <path d="M46 42q14 22 28 0v7q-14 18-28 0z" fill="#e07b2a" />
+      <path d="M44 34a16 16 0 0 1 32 0z" fill="#8a99a3" />
+      <rect x="44" y="31" width="32" height="4" fill="#b9c6cf" />
+      <path d="M45 31q-11-4-9-17 4 10 11 13z" fill="#f3ead8" />
+      <path d="M75 31q11-4 9-17-4 10-11 13z" fill="#f3ead8" />
+      <rect x="86" y="44" width="4" height="42" rx="1" fill={WOOD} />
+      <path d="M90 45q13 2 13 14-7-3-13 2z" fill="#b9c6cf" />
+      <path d="M86 45q-9 2-9 11 5-2 9 1z" fill="#8a99a3" />
+    </>,
+  },
+  {
+    id: 'druid', name: 'Друидка', tagline: 'Растёт каждый день.', stat: 'spirit',
+    skin: '#f2c9a0', body: '#4f9d5a', legs: '#2f6b3a', robe: true,
+    back: <>
+      <path d="M43 38q0-19 17-19t17 19v26h-6V44H49v20h-6z" fill="#8a4a22" />
+      <rect x="28" y="34" width="4" height="58" rx="2" fill="#6b4a2a" />
+      <ellipse cx="26" cy="34" rx="5" ry="3" fill="#7fe3c0" transform="rotate(-30 26 34)" />
+      <ellipse cx="35" cy="31" rx="5" ry="3" fill="#7fe3c0" transform="rotate(30 35 31)" />
+      <ellipse cx="30" cy="27" rx="3" ry="5" fill="#4f9d5a" />
+    </>,
+    front: <>
+      <path d="M45 32q15-10 30 0" stroke="#8a4a22" strokeWidth="5" fill="none" />
+      {[46, 53, 60, 67, 74].map((x, i) => (
+        <ellipse key={x} cx={x} cy={i === 2 ? 22 : 25 + Math.abs(2 - i)} rx="3.5" ry="5" fill={i % 2 ? '#7fe3c0' : '#4f9d5a'} transform={`rotate(${(i - 2) * 20} ${x} 26)`} />
+      ))}
+      <circle cx="52" cy="45" r="2" fill="#ff9d91" opacity=".7" />
+      <circle cx="68" cy="45" r="2" fill="#ff9d91" opacity=".7" />
+      <path d="M44 70h32" stroke="#7fe3c0" strokeWidth="2" />
+    </>,
+  },
+  {
+    id: 'samurai', name: 'Самурай', tagline: 'Путь — это дисциплина.', stat: 'spirit',
+    skin: '#f2c9a0', body: '#c94436', legs: '#2b2f3a',
+    front: <>
+      <path d="M44 58h32M44 64h32" stroke="#8f2a20" strokeWidth="2" />
+      <path d="M36 52h12l-2 8H34zM72 52h12l2 8H74z" fill="#8f2a20" />
+      <path d="M45 34a15 15 0 0 1 30 0q-6-4-15-4t-15 4z" fill="#1a1a1a" />
+      <circle cx="60" cy="20" r="5" fill="#1a1a1a" />
+      <rect x="57" y="23" width="6" height="3" fill="#c94436" />
+      <g transform="rotate(22 88 74)">
+        <rect x="86" y="32" width="4" height="42" fill={BLADE} />
+        <path d="M86 32l2-4 2 4z" fill={BLADE} />
+        <rect x="82" y="73" width="12" height="3" fill={GOLD} />
+        <rect x="86" y="76" width="4" height="11" fill="#1a1a1a" />
+      </g>
+    </>,
+  },
+  {
+    id: 'pirate', name: 'Пиратка', tagline: 'Свои правила, свой курс.', stat: 'skill',
+    skin: '#d9a07a', body: '#f3ead8', legs: '#2b3f5c',
+    back: <path d="M44 34q-4 14 0 26h6V38zM76 34q4 14 0 26h-6V38z" fill="#5a2a1a" />,
+    front: <>
+      <path d="M44 52h8v30h-8zM68 52h8v30h-8z" fill="#c94436" />
+      <rect x="52" y="37" width="7" height="6" rx="1" fill="#1a1a1a" />
+      <path d="M45 33l30 9" stroke="#1a1a1a" strokeWidth="1.5" />
+      <path d="M38 31q22-20 44 0-22-6-44 0z" fill="#1a1a1a" />
+      <path d="M40 31q20-7 40 0" stroke={GOLD} strokeWidth="1.5" fill="none" />
+      <circle cx="60" cy="22" r="2.5" fill="#eef2f5" />
+      <path d="M88 44q9 15 2 30h-4q5-14-2-30z" fill={BLADE} />
+      <path d="M82 74q6-4 12 0v4h-12z" fill={GOLD} />
+      <rect x="86" y="78" width="4" height="7" fill="#5a3a22" />
+    </>,
+  },
+  {
+    id: 'robot', name: 'Робот', tagline: 'Оптимизирует всё подряд.', stat: 'mind',
+    skin: '#b9c6cf', body: '#8a99a3', legs: '#5d6b75', arms: '#b9c6cf',
+    head: <>
+      <path d="M60 24V14" stroke="#8a99a3" strokeWidth="2" />
+      <circle cx="60" cy="12" r="3" fill="#ff6b5a" />
+      <rect x="44" y="23" width="32" height="28" rx="7" fill="#b9c6cf" />
+      <rect x="48" y="31" width="24" height="9" rx="4.5" fill={INK} />
+      <rect x="52" y="34" width="5" height="3" rx="1" fill="#7fe3c0" />
+      <rect x="63" y="34" width="5" height="3" rx="1" fill="#7fe3c0" />
+      <path d="M53 45h14M56 43v4M60 43v4M64 43v4" stroke="#5d6b75" strokeWidth="1.5" />
+      <rect x="41" y="32" width="3" height="8" rx="1" fill="#8a99a3" />
+      <rect x="76" y="32" width="3" height="8" rx="1" fill="#8a99a3" />
+    </>,
+    front: <>
+      <circle cx="60" cy="62" r="4" fill="#7fe3c0" />
+      <circle cx="60" cy="62" r="7" fill="none" stroke="#5d6b75" strokeWidth="1.5" />
+      <rect x="76" y="64" width="18" height="9" rx="2" fill="#5d6b75" />
+      <rect x="92" y="66" width="4" height="5" fill="#7fe3c0" />
+    </>,
+  },
+  {
+    id: 'cat', name: 'Кот-странник', tagline: 'Любопытство ведёт вперёд.', stat: 'spirit',
+    skin: '#f2a65a', body: '#4fb3e8', legs: '#2b3f5c', arms: '#f2a65a',
+    back: <path d="M74 86q22 0 18-22-2-8 4-12" stroke="#f2a65a" strokeWidth="6" fill="none" strokeLinecap="round" />,
+    front: <>
+      <path d="M46 30l2-14 10 9zM74 30l-2-14-10 9z" fill="#f2a65a" />
+      <path d="M48 27l1-7 5 5zM72 27l-1-7-5 5z" fill="#ffb8a8" />
+      <path d="M52 32l3 3M68 32l-3 3" stroke="#c97a3a" strokeWidth="2" />
+      <path d="M58 44l2 2 2-2z" fill="#ff7a8a" />
+      <path d="M44 44h9M44 47l9-1M76 44h-9M76 47l-9-1" stroke="#7a4a22" strokeWidth="1" />
+      <path d="M44 52h32l-4 10H48z" fill="#2f86c0" />
+      <rect x="87" y="52" width="4" height="22" fill={BLADE} />
+      <rect x="83" y="72" width="12" height="3" fill={GOLD} />
+      <rect x="87" y="75" width="4" height="7" fill="#5a3a22" />
+    </>,
+  },
+];
+
+export const heroById = (id?: string | null) => HEROES.find(h => h.id === id) ?? HEROES[0];
+
+export function Avatar({ level, progress, hero, ring = true }: { level: number; progress: number; hero?: string | null; ring?: boolean }) {
+  const h = heroById(hero);
   const tier = Math.min(4, Math.floor((level - 1) / 3));
   const R = 52;
   const C = 2 * Math.PI * R;
-  const armor = ['#4fb3e8', '#3a8fd0', '#8a99a3', '#6b5bd6', '#ffd23f'][tier];
+  const arms = h.arms ?? h.skin;
   return (
     <svg viewBox="0 0 120 120" aria-hidden="true">
-      <circle cx="60" cy="60" r={R} fill="#0a2a25" stroke="#1d5a50" strokeWidth="8" />
-      <circle cx="60" cy="60" r={R} fill="none" stroke="#ffd23f" strokeWidth="8" strokeLinecap="round"
-        strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(1, Math.max(0, progress)))}
-        transform="rotate(-90 60 60)" style={{ transition: 'stroke-dashoffset .6s' }} />
-      {tier >= 4 && <circle cx="60" cy="60" r="44" fill="#ffd23f" opacity=".18" />}
+      <circle cx="60" cy="60" r={R} fill="#0a2a25" stroke={ring ? '#1d5a50' : 'none'} strokeWidth="8" />
+      {ring && (
+        <circle cx="60" cy="60" r={R} fill="none" stroke={GOLD} strokeWidth="8" strokeLinecap="round"
+          strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(1, Math.max(0, progress)))}
+          transform="rotate(-90 60 60)" style={{ transition: 'stroke-dashoffset .6s' }} />
+      )}
+      {tier >= 4 && <circle cx="60" cy="58" r="44" fill={GOLD} opacity=".16" />}
       <ellipse cx="60" cy="96" rx="22" ry="4" fill="#000" opacity=".3" />
-      {tier >= 1 && <><path d="M40 52h40l8 40H32z" fill="#ff6b5a" /><path d="M40 52h40l3 14H37z" fill="#c94436" /></>}
-      <rect x="48" y="78" width="9" height="16" rx="2" fill="#2b3f5c" />
-      <rect x="63" y="78" width="9" height="16" rx="2" fill="#2b3f5c" />
-      <rect x="44" y="52" width="32" height="30" rx="6" fill={armor} />
-      <rect x="44" y="70" width="32" height="5" fill="#5a3a22" />
-      <rect x="57" y="70" width="6" height="5" fill="#ffd23f" />
-      <rect x="36" y="54" width="8" height="20" rx="4" fill="#f2c9a0" />
-      <rect x="76" y="54" width="8" height="20" rx="4" fill="#f2c9a0" />
-      <circle cx="60" cy="38" r="15" fill="#f2c9a0" />
-      {tier >= 2
-        ? <><path d="M44 30a16 16 0 0 1 32 0v6H44z" fill="#b9c6cf" /><rect x="44" y="34" width="32" height="4" fill="#8a99a3" /></>
-        : <path d="M44 34c0-10 6-14 16-14s16 4 16 14l-4-4-6 3-6-4-6 4-6-3z" fill="#5a3a22" />}
-      <rect x="53" y="38" width="4" height="5" fill="#0c2a25" />
-      <rect x="63" y="38" width="4" height="5" fill="#0c2a25" />
-      <path d="M55 46q5 4 10 0" stroke="#0c2a25" strokeWidth="2" fill="none" />
-      {tier >= 3 && <><path d="M46 22l5-10 5 7 4-9 4 9 5-7 5 10z" fill="#ffd23f" /><circle cx="60" cy="14" r="2" fill="#ff6b5a" /></>}
-      {tier >= 1
-        ? <><rect x="86" y="46" width="5" height="30" fill="#dfe8ee" /><rect x="81" y="72" width="15" height="4" fill="#ffd23f" /><rect x="86" y="76" width="5" height="8" fill="#5a3a22" /></>
-        : <rect x="86" y="58" width="4" height="26" fill="#8a5a32" />}
+      {h.back}
+      {h.robe
+        ? <path d="M44 52h32l6 42H38z" fill={h.body} />
+        : <>
+          <rect x="48" y="78" width="9" height="16" rx="2" fill={h.legs} />
+          <rect x="63" y="78" width="9" height="16" rx="2" fill={h.legs} />
+          <rect x="44" y="52" width="32" height="30" rx="6" fill={h.body} />
+          <rect x="44" y="74" width="32" height="5" fill="#5a3a22" />
+          <rect x="57" y="74" width="6" height="5" fill={GOLD} />
+        </>}
+      <rect x="36" y="54" width="8" height="20" rx="4" fill={arms} />
+      <rect x="76" y="54" width="8" height="20" rx="4" fill={arms} />
+      {h.head ?? <>
+        <circle cx="60" cy="38" r="15" fill={h.skin} />
+        <rect x="53" y="37" width="4" height="5" rx="1" fill={INK} />
+        <rect x="63" y="37" width="4" height="5" rx="1" fill={INK} />
+        <path d="M55 46q5 3.5 10 0" stroke={INK} strokeWidth="2" fill="none" strokeLinecap="round" />
+      </>}
+      {tier >= 1 && <path d={h.robe ? 'M39 90h42' : 'M44 81h32'} stroke={GOLD} strokeWidth="2.5" />}
+      {h.front}
+      {tier >= 2 && <path d="M34 54q4-6 12-4l-2 7h-10zM86 54q-4-6-12-4l2 7h10z" fill={GOLD} stroke="#c99a00" strokeWidth="1" />}
+      {tier >= 3 && <path d="M96 22l2.5 5 5.5.8-4 3.9 1 5.5-5-2.6-5 2.6 1-5.5-4-3.9 5.5-.8z" fill={GOLD} />}
+      {tier >= 4 && <>
+        <circle cx="24" cy="40" r="1.8" fill={GOLD} />
+        <circle cx="100" cy="76" r="1.5" fill={GOLD} />
+        <circle cx="30" cy="86" r="1.2" fill={GOLD} />
+      </>}
     </svg>
   );
 }

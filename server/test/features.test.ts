@@ -88,3 +88,13 @@ describe('account', () => {
     expect((await request(app).post('/api/auth/login').send({ email: 'x@example.com', password: 'secret123' })).status).toBe(401);
   });
 });
+
+describe('heroes', () => {
+  it('starts without a hero and saves the chosen one', async () => {
+    expect((await get('/api/profile')).body.user.hero).toBeNull();
+    const r = await request(app).patch('/api/auth/me').set(auth).send({ hero: 'samurai' });
+    expect(r.body.hero).toBe('samurai');
+    expect((await get('/api/profile')).body.user.hero).toBe('samurai');
+    expect((await request(app).patch('/api/auth/me').set(auth).send({ hero: 'dragon' })).status).toBe(400);
+  });
+});

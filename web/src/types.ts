@@ -1,6 +1,6 @@
 export type Stat = 'body' | 'mind' | 'spirit' | 'skill';
 
-export interface User { id: number; name: string; email: string; tz: string }
+export interface User { id: number; name: string; email: string; tz: string; hero: string | null }
 
 export interface Quest {
   id: number; title: string; difficulty: number; stat: Stat; daily: boolean;

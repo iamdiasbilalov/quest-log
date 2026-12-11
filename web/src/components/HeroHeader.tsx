@@ -1,14 +1,14 @@
 import type { Profile } from '../types';
-import { Avatar } from './Avatar';
+import { Avatar, heroById } from './Avatar';
 
-export function HeroHeader({ p }: { p: Profile }) {
+export function HeroHeader({ p, onAvatar }: { p: Profile; onAvatar: () => void }) {
   return (
     <header className="top">
       <div className="wrap">
         <div className="hrow">
-          <div className="ava"><Avatar level={p.level} progress={p.xpInto / p.xpNeed} /></div>
+          <button className="ava" onClick={onAvatar} aria-label="Сменить героя"><Avatar hero={p.user.hero} level={p.level} progress={p.xpInto / p.xpNeed} /></button>
           <div className="hinfo">
-            <div className="rank">{p.user.name} · {p.rank}</div>
+            <div className="rank">{p.user.name || heroById(p.user.hero).name} · {p.rank}</div>
             <h1>Уровень {p.level}</h1>
             <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={p.xpNeed} aria-valuenow={p.xpInto}>
               <i style={{ width: `${(p.xpInto / p.xpNeed) * 100}%` }} />

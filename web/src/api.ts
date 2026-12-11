@@ -49,7 +49,7 @@ const remoteApi = {
   register: (email: string, password: string, name: string) =>
     req<Auth>('POST', '/auth/register', { email, password, name, tz: timeZone() }),
   login: (email: string, password: string) => req<Auth>('POST', '/auth/login', { email, password }),
-  updateMe: (data: { name?: string; tz?: string }) => req<User>('PATCH', '/auth/me', data),
+  updateMe: (data: { name?: string; tz?: string; hero?: string }) => req<User>('PATCH', '/auth/me', data),
   changePassword: (current: string, next: string) => req<void>('POST', '/auth/password', { current, next }),
   deleteMe: (password: string) => req<void>('DELETE', '/auth/me', { password }),
   state: () => req<{ profile: Profile; quests: Quest[]; rewards: Reward[] }>('GET', '/state'),

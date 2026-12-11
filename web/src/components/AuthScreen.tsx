@@ -27,7 +27,7 @@ export function AuthScreen({ onDone }: { onDone: () => void }) {
     <div className="auth">
       <header className="top">
         <div className="wrap">
-          <div className="ava"><Avatar level={1} progress={0.15} /></div>
+          <div className="ava"><Avatar hero="knight" level={1} progress={0.15} /></div>
           <h1>Квест-лист</h1>
           <p className="lead">Ставь цели, выполняй квесты, получай опыт и прокачивай своего героя.</p>
         </div>

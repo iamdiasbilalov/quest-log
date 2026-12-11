@@ -12,6 +12,10 @@ export const DIFFICULTIES = [
 /** Бонус за выполнение всех ежедневных квестов за день. */
 export const DAILY_BONUS = { xp: 30, gold: 15, title: 'Бонус дня: все ежедневные квесты' } as const;
 
+/** Герои, которых можно выбрать (внешность рисует фронтенд). */
+export const HERO_IDS = ['knight', 'mage', 'archer', 'ninja', 'viking', 'druid', 'samurai', 'pirate', 'robot', 'cat'] as const;
+export type HeroId = (typeof HERO_IDS)[number];
+
 export const STATS = ['body', 'mind', 'spirit', 'skill'] as const;
 export type Stat = (typeof STATS)[number];
 

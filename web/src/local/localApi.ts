@@ -11,7 +11,7 @@ import { nextId, save, state } from './store';
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const user = (): User => ({ id: 1, name: state.name, email: '', tz: tz() });
+const user = (): User => ({ id: 1, name: state.name, email: '', tz: tz(), hero: state.hero ?? null });
 const ok = <T>(v: T) => Promise.resolve(structuredClone(v));
 
 function findQuest(id: number) {
@@ -88,8 +88,10 @@ function check(title: string, max: number) {
 
 export const localApi = {
   state: () => ok({ profile: profile(), quests: [...state.quests].sort((a, b) => b.createdAt - a.createdAt).map(questDto), rewards: [...state.rewards].sort((a, b) => a.cost - b.cost || a.id - b.id) as Reward[] }),
-  updateMe: async (data: { name?: string }) => {
-    if (data.name?.trim()) { state.name = data.name.trim().slice(0, 40); save(); }
+  updateMe: async (data: { name?: string; hero?: string }) => {
+    if (data.name?.trim()) state.name = data.name.trim().slice(0, 40);
+    if (data.hero) state.hero = data.hero;
+    save();
     return ok(user());
   },
 

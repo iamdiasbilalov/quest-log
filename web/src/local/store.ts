@@ -14,6 +14,7 @@ export interface LState {
   updated: number;
   nextId: number;
   name: string;
+  hero?: string;
   quests: LQuest[];
   completions: LCompletion[];
   rewards: LReward[];
@@ -35,7 +36,7 @@ function starter(): LState {
     q('Разобрать рабочую почту', 1, 'skill', false, 4),
   ];
   const rewards = [r('Серия любимого сериала', 30, 0), r('Вкусный кофе', 50, 1), r('Вечер видеоигр', 120, 2)];
-  return { v: 1, updated: 0, nextId: id, name: 'Герой', quests, completions: [], rewards, purchases: [] };
+  return { v: 1, updated: 0, nextId: id, name: '', quests, completions: [], rewards, purchases: [] };
 }
 
 function readLocal(): LState | null {

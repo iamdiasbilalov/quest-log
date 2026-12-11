@@ -8,6 +8,7 @@ import { QuestSheet } from './components/QuestSheet';
 import { RewardSheet } from './components/RewardSheet';
 import { Sheet } from './components/Sheet';
 import { AccountSheet } from './components/AccountSheet';
+import { HeroPicker } from './components/HeroPicker';
 import { HeroTab, QuestsTab, RewardsTab, TabBar, type Tab } from './components/Tabs';
 
 type Modal =
@@ -15,6 +16,7 @@ type Modal =
   | { kind: 'reward'; reward?: Reward }
   | { kind: 'level'; level: number; rank: string }
   | { kind: 'account' }
+  | { kind: 'hero'; first?: boolean }
   | null;
 
 interface Toast { text: string; undo?: () => void }
@@ -74,6 +76,10 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [authed, load]);
 
+  // Новому игроку сразу предлагаем выбрать героя.
+  const heroMissing = !!profile && !profile.user.hero;
+  useEffect(() => { if (heroMissing) setModal(m => m ?? { kind: 'hero', first: true }); }, [heroMissing]);
+
   const replaceQuest = (q: Quest) => setQuests(list => list.map(x => (x.id === q.id ? q : x)));
   const withBusy = async (id: number, fn: () => Promise<void>) => {
     setBusy(s => new Set(s).add(id));
@@ -129,13 +135,13 @@ export function App() {
 
   return (
     <div className="app">
-      <HeroHeader p={profile} />
+      <HeroHeader p={profile} onAvatar={() => setModal({ kind: 'hero' })} />
       <main className="wrap">
         {tab === 'quests' && <QuestsTab quests={quests} daily={profile.daily} busy={busy} onAdd={() => setModal({ kind: 'quest' })}
           onToggle={toggleQuest} onEdit={q => setModal({ kind: 'quest', quest: q })} />}
         {tab === 'shop' && <RewardsTab rewards={rewards} gold={profile.gold} onAdd={() => setModal({ kind: 'reward' })}
           onBuy={buy} onEdit={r => setModal({ kind: 'reward', reward: r })} />}
-        {tab === 'hero' && <HeroTab p={profile} onAccount={() => setModal({ kind: 'account' })} />}
+        {tab === 'hero' && <HeroTab p={profile} onAccount={() => setModal({ kind: 'account' })} onHero={() => setModal({ kind: 'hero' })} />}
       </main>
       <TabBar tab={tab} onChange={t => { setTab(t); window.scrollTo(0, 0); }} />
 
@@ -162,6 +168,10 @@ export function App() {
             await api.deleteReward(id);
             setRewards(list => list.filter(x => x.id !== id));
           })} />
+      )}
+      {modal?.kind === 'hero' && (
+        <HeroPicker current={profile.user.hero} level={profile.level} first={modal.first} onClose={() => setModal(null)}
+          onPick={async id => { const u = await api.updateMe({ hero: id }); setProfile(p => p && { ...p, user: u }); }} />
       )}
       {modal?.kind === 'account' && (
         <AccountSheet user={profile.user} local={isLocal} cloud={cloud} onClose={() => setModal(null)}

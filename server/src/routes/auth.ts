@@ -7,7 +7,7 @@ import { deleteMeSchema, loginSchema, passwordSchema, registerSchema, updateMeSc
 import { createUser, deleteUser, findUserByEmail, findUser, setPassword, updateUser } from '../service.js';
 import { ctx, requireAuth, signToken } from '../auth.js';
 
-const publicUser = (u: { id: number; name: string; email: string; tz: string }) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz });
+const publicUser = (u: { id: number; name: string; email: string; tz: string; hero: string | null }) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz, hero: u.hero });
 
 export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
   const r = Router();

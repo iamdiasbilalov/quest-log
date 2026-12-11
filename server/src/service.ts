@@ -8,7 +8,7 @@ import {
   DAILY_BONUS, DIFFICULTIES, STATS, type Stat, achievements, addDays, levelFromXp, rankFor, statPoints, streaks,
 } from './game.js';
 
-export interface UserRow { id: number; email: string; name: string; password_hash: string; tz: string; created_at: number }
+export interface UserRow { id: number; email: string; name: string; password_hash: string; tz: string; hero: string | null; created_at: number }
 interface QuestRow { id: number; title: string; difficulty: number; stat: Stat; daily: number; created_at: number }
 interface RewardRow { id: number; title: string; cost: number; created_at: number }
 
@@ -36,7 +36,8 @@ export function createUser(db: DB, data: { email: string; name: string; password
   });
 }
 
-export function updateUser(db: DB, id: number, data: { name?: string; tz?: string }) {
+export function updateUser(db: DB, id: number, data: { name?: string; tz?: string; hero?: string }) {
+  if (data.hero !== undefined) db.prepare('UPDATE users SET hero = ? WHERE id = ?').run(data.hero, id);
   if (data.name !== undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(data.name, id);
   if (data.tz !== undefined) db.prepare('UPDATE users SET tz = ? WHERE id = ?').run(data.tz, id);
 }
@@ -265,7 +266,7 @@ export function profile(ctx: Ctx) {
     ORDER BY at DESC LIMIT 40`).all(userId, userId) as unknown as { type: 'quest' | 'bonus' | 'purchase'; id: number; title: string; amount: number; at: number }[];
 
   return {
-    user: { id: user.id, name: user.name, email: user.email, tz: user.tz },
+    user: { id: user.id, name: user.name, email: user.email, tz: user.tz, hero: user.hero },
     today,
     level: lvl.level,
     rank: rankFor(lvl.level),
