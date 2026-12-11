@@ -17,12 +17,12 @@ describe('quests and rewards', () => {
   it('applies the hero perk and skills to rewards', () => {
     const { data, on } = world();
     const g = on(MON);
-    const { quest } = g.createQuest({ title: 'Бег', difficulty: 2, stat: 'body', daily: false });
+    const { quest } = g.createQuest({ title: 'Бег', difficulty: 2, stat: 'mind', daily: false });
     expect([quest.xp, quest.gold]).toEqual([50, 25]);
-    data.user.hero = 'knight';
+    data.user.hero = 'mage';
     expect(on(MON).questDto(data.quests[0]).xp).toBe(60);
     data.skills.push('epic', 'greed');
-    expect(on(MON).rewardFor({ difficulty: 2, stat: 'body' })).toEqual({ xp: 75, gold: 30 });
+    expect(on(MON).rewardFor({ difficulty: 2, stat: 'mind' })).toEqual({ xp: 75, gold: 30 });
   });
 
   it('gives a chest for the first quest of the day and takes it back on undo', () => {
@@ -197,7 +197,8 @@ describe('story', () => {
 
     const r = g.claimStory(1);
     expect(r.gained).toEqual({ xp: 100, gold: 60 });
-    expect(r.item.id).toBe('frame-dawn');
+    expect(r.item!.id).toBe('frame-dawn');
+    expect(r.unlocked).toBe('cat');
     expect(data.user.equipped.frame).toBe('frame-dawn');
     expect(g.shop().items.find(i => i.id === 'frame-dawn')!.owned).toBe(true);
     expect(() => g.claimStory(1)).toThrow(/уже пройдена/);
@@ -213,5 +214,45 @@ describe('story', () => {
     g.complete(read.id);
     expect(g.story().chapters[1].objectives[1].progress).toBe(1);
     expect(g.profile().achievements.find(a => a.id === 'story1')!.unlocked).toBe(true);
+  });
+});
+
+describe('hero roster', () => {
+  it('starts with the knight, unlocks companions and tracks each story separately', () => {
+    const { data, on } = world();
+    let g = on(MON);
+    expect(g.hero()).toBe('knight');
+    expect([...g.unlockedHeroes()]).toEqual(['knight']);
+    expect(() => g.setUser({ hero: 'cat' })).toThrow(/после главы 1 «Деревня Рассвета»/);
+    expect(g.story().roster.find(r => r.id === 'ninja')!.source).toMatchObject({ by: 'cat', chapter: 3 });
+
+    const run = g.createQuest({ title: 'Бег', difficulty: 2, stat: 'body', daily: true }).quest;
+    const calm = g.createQuest({ title: 'Медитация', difficulty: 1, stat: 'spirit', daily: true }).quest;
+    for (const day of [MON, addDays(MON, 1), addDays(MON, 2)]) { g = on(day); g.complete(run.id); g.complete(calm.id); }
+    expect(g.claimStory(1).unlocked).toBe('cat');
+    expect(g.unlockedHeroes().has('cat')).toBe(true);
+
+    // Играем за Кота: его история идёт, а глава Рыцаря стоит на месте.
+    g.setUser({ hero: 'cat' });
+    g = on(addDays(MON, 3));
+    g.complete(run.id); g.complete(calm.id);
+    const cat = g.story();
+    expect(cat.hero).toBe('cat');
+    expect(cat.title).toBe('Девять жизней');
+    expect(cat.chapters[0].objectives.map(o => o.progress)).toEqual([2, 1, 1]);
+    expect(data.completions.filter(c => c.kind === 'quest').at(-1)!.hero).toBe('cat');
+    const knight = g.arc('knight');
+    expect(knight.current).toBe(2);
+    expect(knight.chapters[1].objectives.every(o => o.progress === 0)).toBe(true);
+    expect(g.story().roster.find(r => r.id === 'knight')!.done).toBe(1);
+  });
+
+  it('keeps a hero picked before unlocks existed', () => {
+    const data = emptyData();
+    data.user.hero = 'samurai';
+    delete (data.user as Partial<typeof data.user>).heroes;
+    const g = new Game(data, memorySink(data), MON);
+    expect(g.unlockedHeroes().has('samurai')).toBe(true);
+    expect(g.hero()).toBe('samurai');
   });
 });

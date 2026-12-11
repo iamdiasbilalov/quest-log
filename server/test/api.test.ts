@@ -45,6 +45,11 @@ describe('auth', () => {
     const u = await register();
     expect((await u.post('/api/auth/password', { current: 'wrong', next: 'newpass1' })).status).toBe(401);
     expect((await u.post('/api/auth/password', { current: 'secret123', next: 'newpass1' })).status).toBe(204);
+    const locked = await u.patch('/api/auth/me', { name: 'Новое имя', hero: 'samurai' });
+    expect(locked.status).toBe(409);
+    expect(locked.body.error).toMatch(/Ледяная крепость/);
+    expect((await u.get('/api/state')).body.profile.user.hero).toBe('knight');
+    db.prepare("UPDATE users SET heroes = '[\"samurai\"]'").run();
     expect((await u.patch('/api/auth/me', { name: 'Новое имя', hero: 'samurai' })).body).toMatchObject({ name: 'Новое имя', hero: 'samurai' });
     expect((await u.patch('/api/auth/me', { hero: 'dragon' })).status).toBe(400);
     expect((await u.get('/api/state')).body.profile.user).toMatchObject({ name: 'Новое имя', hero: 'samurai' });
@@ -103,7 +108,7 @@ describe('game api', () => {
     const open = week.challenges.find((c: any) => c.progress < c.target);
     expect((await u.post(`/api/challenges/${open.key}/claim`)).status).toBe(409);
     expect((await u.post('/api/challenges/nope/claim')).status).toBe(404);
-    expect((await u.post('/api/boss/claim')).status).toBe(409);
+    expect((await u.post('/api/boss/claim')).status).toBe(week.boss.defeated ? 200 : 409);
     expect(week && (await u.get('/api/state')).body.story.current).toBe(1);
     expect((await u.post('/api/story/1/claim')).status).toBe(409);
     expect((await u.post('/api/story/9/claim')).status).toBe(404);

@@ -386,3 +386,37 @@ input[type=date], input[type=time] { width: 100%; min-height: 48px; border-radiu
 .ch-boss-mini em { color: #d8cdee; font-size: 14px; }
 .gear-item .lock { font-size: 12px; font-weight: 800; color: var(--mute); min-height: 40px; display: flex; align-items: center; text-align: center; }
 .ch-intro-wrap { display: grid; gap: 2px; justify-items: start; }
+
+/* ---------- отряд героев ---------- */
+.arc-head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+.arc-ava { width: 56px; height: 56px; border-radius: 16px; background: #0a2a25; flex: none; overflow: hidden; }
+.arc-ava svg { width: 100%; height: 100%; }
+.arc-head small { display: block; font-size: 12px; font-weight: 800; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; }
+.arc-head b { display: block; font-size: 20px; line-height: 1.2; }
+.arc-head span { font-size: 13px; color: var(--mute); font-weight: 700; }
+
+.roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.member { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 10px 6px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; min-height: 128px; }
+.member.playing { border-color: var(--gold); background: light-dark(#fff8dc, #2a3a1e); }
+.member:disabled { cursor: default; }
+.member-ava { width: 64px; height: 64px; border-radius: 50%; background: #0a2a25; position: relative; display: block; }
+.member-ava svg { width: 100%; height: 100%; }
+.member-ava .dot { position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--coral); box-shadow: 0 0 0 2px var(--card); }
+.member b { font-size: 13px; line-height: 1.2; margin-top: 4px; }
+.member small { font-size: 11px; font-weight: 700; color: var(--mute); line-height: 1.25; }
+.member.playing small { color: light-dark(#8a6a00, var(--gold)); }
+.member.locked .member-ava svg, .heroes button.locked svg { filter: grayscale(1) brightness(.4) contrast(1.4); opacity: .8; }
+.member.locked { border-style: dashed; }
+.heroes button.locked { cursor: not-allowed; }
+.heroes button.locked span { color: var(--mute); }
+.arc-name { display: block; margin-top: 2px; color: var(--mute); }
+
+.mystery { width: 48px; height: 48px; flex: none; border-radius: 50%; background: #0a2a25; color: var(--gold); display: grid; place-items: center; font-weight: 900; font-size: 24px; }
+.ch-reward > svg { width: 48px; height: 48px; flex: none; }
+.new-hero { display: flex; gap: 12px; align-items: center; background: light-dark(#fff8dc, #2a3a1e); border: 2px solid var(--gold); border-radius: 18px; padding: 10px 12px; animation: pop .5s cubic-bezier(.2, 1.6, .4, 1); }
+.new-hero-ava { width: 72px; height: 72px; border-radius: 50%; background: #0a2a25; flex: none; }
+.new-hero-ava svg { width: 100%; height: 100%; }
+.new-hero small { display: block; font-weight: 800; font-size: 12px; color: light-dark(#8a6a00, var(--gold)); text-transform: uppercase; letter-spacing: .04em; }
+.new-hero b { display: block; font-size: 20px; }
+.new-hero span { font-size: 13px; color: var(--mute); font-weight: 600; }
+.member.playing:disabled { opacity: 1; }

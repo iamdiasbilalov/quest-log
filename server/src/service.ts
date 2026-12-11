@@ -7,7 +7,7 @@ import { Game, GameError, seed, type Data, type Sink, type Table, type Tables, t
 
 export interface UserRow {
   id: number; email: string; name: string; password_hash: string; tz: string;
-  hero: string | null; equipped: string; created_at: number;
+  hero: string | null; equipped: string; heroes: string; created_at: number;
 }
 
 export interface Ctx { db: DB; userId: number; today: string }
@@ -57,7 +57,7 @@ const JSON_COLS = new Set(['checklist']);
 const COLUMNS: Record<Table, string[]> = {
   quests: ['title', 'difficulty', 'stat', 'daily', 'days', 'due', 'remindAt', 'goalId', 'checklist', 'sort', 'createdAt'],
   goals: ['title', 'createdAt'],
-  completions: ['questId', 'title', 'difficulty', 'stat', 'xp', 'gold', 'day', 'kind', 'ref', 'createdAt'],
+  completions: ['questId', 'title', 'difficulty', 'stat', 'xp', 'gold', 'day', 'kind', 'ref', 'createdAt', 'hero'],
   rewards: ['title', 'cost', 'createdAt'],
   purchases: ['kind', 'rewardId', 'item', 'title', 'cost', 'day', 'usedDay', 'createdAt'],
 };
@@ -101,6 +101,7 @@ function sqlSink(db: DB, userId: number): Sink {
     updateUser(patch) {
       if (patch.name !== undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(patch.name, userId);
       if (patch.hero !== undefined) db.prepare('UPDATE users SET hero = ? WHERE id = ?').run(patch.hero, userId);
+      if (patch.heroes !== undefined) db.prepare('UPDATE users SET heroes = ? WHERE id = ?').run(JSON.stringify(patch.heroes), userId);
       if (patch.equipped !== undefined) db.prepare('UPDATE users SET equipped = ? WHERE id = ?').run(JSON.stringify(patch.equipped), userId);
     },
     addSkill(id) {
@@ -116,8 +117,10 @@ function loadData(db: DB, userId: number): Data {
     (db.prepare(`SELECT * FROM ${t} WHERE user_id = ? ORDER BY id`).all(userId) as Record<string, unknown>[]).map(decode) as unknown as Tables[T][];
   let equipped: UserData['equipped'] = {};
   try { equipped = JSON.parse(u.equipped || '{}'); } catch { /* пусто */ }
+  let heroes: string[] = [];
+  try { heroes = JSON.parse(u.heroes || '[]'); } catch { /* пусто */ }
   return {
-    user: { name: u.name, hero: u.hero, equipped },
+    user: { name: u.name, hero: u.hero, equipped, heroes },
     skills: (db.prepare('SELECT skill FROM user_skills WHERE user_id = ?').all(userId) as { skill: string }[]).map(r => r.skill),
     quests: rows('quests'),
     goals: rows('goals'),

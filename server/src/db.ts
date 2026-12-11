@@ -165,6 +165,12 @@ const MIGRATIONS: string[] = [
   CREATE INDEX completions_quest ON completions(quest_id, day);
   CREATE UNIQUE INDEX completions_ref ON completions(user_id, ref) WHERE ref IS NOT NULL;
   `,
+  // v6: отряд героев. У каждого выполнения — герой, за которого играли; выбранный раньше герой остаётся открытым.
+  `
+  ALTER TABLE completions ADD COLUMN hero TEXT;
+  ALTER TABLE users ADD COLUMN heroes TEXT NOT NULL DEFAULT '[]';
+  UPDATE users SET heroes = json_array(hero) WHERE hero IS NOT NULL AND hero <> 'knight';
+  `,
 ];
 
 export function openDb(file: string): DB {

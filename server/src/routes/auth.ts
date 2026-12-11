@@ -4,7 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import type { DB } from '../db.js';
 import { HttpError } from '../errors.js';
 import { deleteMeSchema, loginSchema, passwordSchema, registerSchema, updateMeSchema } from '../schemas.js';
-import { createUser, deleteUser, findUserByEmail, findUser, setPassword, updateUser } from '../service.js';
+import { createUser, deleteUser, findUserByEmail, findUser, play, setPassword, updateUser } from '../service.js';
 import { ctx, requireAuth, signToken } from '../auth.js';
 import { localDay } from '../game.js';
 
@@ -39,7 +39,10 @@ export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
 
   r.patch('/me', requireAuth(db), (req, res) => {
     const c = ctx(req);
-    updateUser(db, c.userId, updateMeSchema.parse(req.body));
+    const { hero, ...rest } = updateMeSchema.parse(req.body);
+    // Смена героя идёт через движок: он проверяет, что герой уже открыт.
+    if (hero !== undefined) play(c, g => g.setUser({ hero }));
+    updateUser(db, c.userId, rest);
     res.json(publicUser(findUser(db, c.userId)!));
   });
 

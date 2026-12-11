@@ -19,7 +19,7 @@ const today = () => localDay(tz());
 function fromV1(old: any): Data | null {
   if (!old || !Array.isArray(old.completions)) return null;
   const d = emptyData();
-  d.user = { name: old.name ?? '', hero: old.hero ?? null, equipped: {} };
+  d.user = { name: old.name ?? '', hero: old.hero ?? null, equipped: {}, heroes: old.hero && old.hero !== 'knight' ? [old.hero] : [] };
   d.quests = old.quests.map((q: any, i: number) => ({ ...q, days: ALL_DAYS, due: null, remindAt: null, goalId: null, checklist: null, sort: i }));
   d.completions = old.completions.map((c: any) => ({
     id: c.id, questId: c.questId, title: c.title, difficulty: c.difficulty, stat: c.stat, xp: c.xp, gold: c.gold,

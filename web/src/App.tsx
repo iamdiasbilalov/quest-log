@@ -13,7 +13,7 @@ import { SettingsSheet } from './components/SettingsSheet';
 import { Celebrate } from './components/Celebrate';
 import { QuestsTab } from './components/QuestsTab';
 import { GoalSheet, GoalsTab } from './components/GoalsTab';
-import { AdventureTab, ChapterSheet } from './components/Story';
+import { AdventureTab, ChapterSheet, heroAcc } from './components/Story';
 import { ShopTab } from './components/ShopTab';
 import { HeroTab } from './components/HeroTab';
 import { TabBar, type Tab } from './components/TabBar';
@@ -86,15 +86,31 @@ export function App() {
   const heroMissing = !!s && !s.profile.user.hero;
   useEffect(() => { if (heroMissing) setModal(m => m ?? { kind: 'hero', first: true }); }, [heroMissing]);
 
-  // Когда открывается новая глава сюжета, один раз показываем её вступление.
+  // Когда у текущего героя открывается новая глава, один раз показываем её вступление.
+  const storyHero = s?.story.hero;
   const openChapter = s && !heroMissing ? s.story.chapters.find(c => c.status === 'active')?.n : undefined;
   useEffect(() => {
-    if (!openChapter || modal) return;
-    const seen = Number(localStorage.getItem('questlog.story.seen') ?? 0);
+    if (!openChapter || !storyHero || modal) return;
+    const key = `questlog.story.seen.${storyHero}`;
+    const seen = Number(localStorage.getItem(key) ?? (storyHero === 'knight' ? localStorage.getItem('questlog.story.seen') : 0) ?? 0);
     if (openChapter <= seen) return;
-    localStorage.setItem('questlog.story.seen', String(openChapter));
+    localStorage.setItem(key, String(openChapter));
     setModal({ kind: 'chapter', n: openChapter, end: false });
-  }, [openChapter, modal]);
+  }, [openChapter, storyHero, modal]);
+
+  /** Сменить героя: его история становится текущей. */
+  const pickHero = useCallback(async (id: string) => {
+    try {
+      await api.updateMe({ hero: id });
+      await load();
+      play('level');
+      toast(`Теперь ты играешь за ${heroAcc(id)}`);
+      return true;
+    } catch (e) {
+      toast((e as Error).message);
+      return false;
+    }
+  }, [load, toast]);
 
   const withBusy = useCallback(async (id: number, fn: () => Promise<void>) => {
     setBusy(b => new Set(b).add(id));
@@ -157,7 +173,7 @@ export function App() {
         <main className="wrap">
           {tab === 'quests' && <QuestsTab />}
           {tab === 'goals' && <GoalsTab />}
-          {tab === 'week' && <AdventureTab onChapter={(n, end, gained) => setModal({ kind: 'chapter', n, end, gained })} />}
+          {tab === 'week' && <AdventureTab onChapter={(n, end, gained) => setModal({ kind: 'chapter', n, end, gained })} onHero={pickHero} />}
           {tab === 'shop' && <ShopTab />}
           {tab === 'hero' && <HeroTab onHero={() => setModal({ kind: 'hero' })} onSettings={() => setModal({ kind: 'settings' })} />}
         </main>
@@ -182,14 +198,15 @@ export function App() {
             onDelete={modal.reward && (async () => { setS((await api.deleteReward(modal.reward!.id)).state); })} />
         )}
         {modal?.kind === 'hero' && (
-          <HeroPicker current={p.user.hero} equipped={p.user.equipped} petStage={p.petStage} level={p.level} first={modal.first} onClose={() => setModal(null)}
+          <HeroPicker current={p.user.hero} equipped={p.user.equipped} petStage={p.petStage} level={p.level} first={modal.first} roster={s.story.roster} onClose={() => setModal(null)}
             onPick={async id => { await api.updateMe({ hero: id }); await load(); }} />
         )}
         {modal?.kind === 'settings' && (
           <SettingsSheet name={p.user.name} email={email} cloud={cloud} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
         )}
         {modal?.kind === 'chapter' && (
-          <ChapterSheet ch={s.story.chapters[modal.n - 1]} end={modal.end} gained={modal.gained} onClose={() => setModal(null)} />
+          <ChapterSheet ch={s.story.chapters[modal.n - 1]} hero={s.story.hero} end={modal.end} gained={modal.gained} onClose={() => setModal(null)}
+            onPlay={async id => { if (await pickHero(id)) setModal(null); }} />
         )}
         {modal?.kind === 'celebrate' && <Celebrate kind={modal.type} title={modal.title} text={modal.text} p={p} onClose={() => setModal(null)} />}
 
