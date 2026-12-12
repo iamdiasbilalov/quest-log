@@ -112,6 +112,7 @@ export function PlaceArt({ scene, time = 0 }: { scene: string; time?: number }) 
   return (
     <svg viewBox="0 0 120 80" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
       {scenes[scene] ?? scenes.village}
+      <rect width="120" height="80" fill="#1a1418" opacity=".38" />
       {tint && <rect width="120" height="80" fill={tint} opacity={time === 2 ? 0.32 : 0.16} />}
     </svg>
   );
@@ -195,7 +196,7 @@ function ChapterCard({ ch, onChapter }: { ch: Chapter; onChapter: OnChapter }) {
 }
 
 const ChestBadge = () => (
-  <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="#0a2a25" />
+  <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="#1c2026" />
     <rect x="11" y="18" width="22" height="14" rx="2" fill="#b07a3a" /><path d="M11 20q11-10 22 0z" fill="#8a5a2a" /><rect x="20" y="22" width="4" height="5" fill="#ffd23f" /></svg>
 );
 

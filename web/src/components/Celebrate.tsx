@@ -2,7 +2,7 @@ import type { Profile } from '../types';
 import { Avatar } from './Avatar';
 import { Sheet } from './Sheet';
 
-const COLORS = ['#ffd23f', '#7fe3c0', '#ff6b5a', '#4fb3e8', '#c9b8ff'];
+const COLORS = ['#d4ad62', '#58b4a2', '#e0564a', '#6a9fc0', '#d39a96'];
 
 /** Праздничное окно: новый уровень или достигнутая цель. Конфетти — чистый CSS. */
 export function Celebrate({ kind, title, text, p, onClose }: { kind: 'level' | 'goal'; title: string; text: string; p: Profile; onClose: () => void }) {

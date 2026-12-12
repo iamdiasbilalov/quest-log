@@ -43,9 +43,9 @@ export function ChestIcon({ open }: { open: boolean }) {
       {open
         ? <path d="M4 16l4-12h24l4 12z" fill="#c9843f" />
         : <path d="M4 16q0-12 16-12t16 12z" fill="#c9843f" />}
-      <rect x="4" y="16" width="32" height="4" fill="#ffd23f" />
-      <rect x="17" y="18" width="6" height="8" rx="1" fill="#ffd23f" />
-      {open && <><circle cx="14" cy="10" r="2" fill="#ffd23f" /><circle cx="24" cy="8" r="2.5" fill="#ffd23f" /><circle cx="20" cy="12" r="1.5" fill="#fff3b0" /></>}
+      <rect x="4" y="16" width="32" height="4" fill="#d4ad62" />
+      <rect x="17" y="18" width="6" height="8" rx="1" fill="#d4ad62" />
+      {open && <><circle cx="14" cy="10" r="2" fill="#d4ad62" /><circle cx="24" cy="8" r="2.5" fill="#d4ad62" /><circle cx="20" cy="12" r="1.5" fill="#f0dca8" /></>}
     </svg>
   );
 }
@@ -60,7 +60,7 @@ export function QuestItem({ q, compact }: { q: Quest; compact?: boolean }) {
     <div className={`item${q.done ? ' done' : ''}${busy.has(q.id) ? ' busy' : ''}${q.dueState === 'overdue' && !q.done ? ' overdue' : ''}`}>
       <div className="item-row">
         <button className="chk" aria-label={q.done ? 'Снять отметку' : 'Выполнить'} disabled={busy.has(q.id)} onClick={e => toggleQuest(q, e.currentTarget)}>
-          <svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" stroke="#0c2a25" strokeWidth="3.5" fill="none" /></svg>
+          <svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" stroke="#131518" strokeWidth="3.5" fill="none" /></svg>
         </button>
         <button className="body" onClick={() => steps.length ? setOpen(!open) : openQuest(q)} aria-expanded={steps.length ? open : undefined}>
           <div className="title">{q.title}</div>

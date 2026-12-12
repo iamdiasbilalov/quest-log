@@ -18,11 +18,11 @@ export function HeroHeader({ p, onAvatar }: { p: Profile; onAvatar: () => void }
         </div>
         <div className="chips">
           <span className="chip" title="Монеты">
-            <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#ffd23f" /><circle cx="10" cy="10" r="5" fill="none" stroke="#c99a00" strokeWidth="2" /></svg>
+            <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#d4ad62" /><circle cx="10" cy="10" r="5" fill="none" stroke="#8f7037" strokeWidth="2" /></svg>
             {p.gold}
           </span>
           <span className="chip" title="Серия дней подряд">
-            <svg viewBox="0 0 20 20"><path d="M10 1c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-6 1-9z" fill="#ff6b5a" /></svg>
+            <svg viewBox="0 0 20 20"><path d="M10 1c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-6 1-9z" fill="#e0564a" /></svg>
             {p.streak} дн.
           </span>
           {p.freezes.owned > 0 && (
@@ -32,7 +32,7 @@ export function HeroHeader({ p, onAvatar }: { p: Profile; onAvatar: () => void }
             </span>
           )}
           <span className="chip" title="Выполнено сегодня">
-            <svg viewBox="0 0 20 20"><path d="M3 10l4 4 10-10" stroke="#7fe3c0" strokeWidth="3" fill="none" /></svg>
+            <svg viewBox="0 0 20 20"><path d="M3 10l4 4 10-10" stroke="#58b4a2" strokeWidth="3" fill="none" /></svg>
             {p.doneToday} сегодня
           </span>
         </div>
