@@ -7,7 +7,7 @@ import { Game, GameError, seed, type Data, type Sink, type Table, type Tables, t
 
 export interface UserRow {
   id: number; email: string; name: string; password_hash: string; tz: string;
-  hero: string | null; equipped: string; heroes: string; created_at: number;
+  hero: string | null; equipped: string; heroes: string; story: number; created_at: number;
 }
 
 export interface Ctx { db: DB; userId: number; today: string }
@@ -101,6 +101,7 @@ function sqlSink(db: DB, userId: number): Sink {
     updateUser(patch) {
       if (patch.name !== undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(patch.name, userId);
       if (patch.hero !== undefined) db.prepare('UPDATE users SET hero = ? WHERE id = ?').run(patch.hero, userId);
+      if (patch.story !== undefined) db.prepare('UPDATE users SET story = ? WHERE id = ?').run(patch.story ? 1 : 0, userId);
       if (patch.heroes !== undefined) db.prepare('UPDATE users SET heroes = ? WHERE id = ?').run(JSON.stringify(patch.heroes), userId);
       if (patch.equipped !== undefined) db.prepare('UPDATE users SET equipped = ? WHERE id = ?').run(JSON.stringify(patch.equipped), userId);
     },
@@ -120,7 +121,7 @@ function loadData(db: DB, userId: number): Data {
   let heroes: string[] = [];
   try { heroes = JSON.parse(u.heroes || '[]'); } catch { /* пусто */ }
   return {
-    user: { name: u.name, hero: u.hero, equipped, heroes },
+    user: { name: u.name, hero: u.hero, equipped, heroes, story: u.story !== 0 },
     skills: (db.prepare('SELECT skill FROM user_skills WHERE user_id = ?').all(userId) as { skill: string }[]).map(r => r.skill),
     quests: rows('quests'),
     goals: rows('goals'),

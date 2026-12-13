@@ -256,3 +256,28 @@ describe('hero roster', () => {
     expect(g.hero()).toBe('samurai');
   });
 });
+
+describe('story toggle', () => {
+  it('unlocks heroes by level without the story and keeps them when it is turned back on', () => {
+    const { data, on } = world();
+    let g = on(MON);
+    g.setUser({ story: false });
+    expect(data.user.story).toBe(false);
+    expect(g.profile().user.story).toBe(false);
+    expect(g.story().enabled).toBe(false);
+    expect(() => g.claimStory(1)).toThrow(/Сюжет выключен/);
+    expect(() => g.setUser({ hero: 'cat' })).toThrow(/откроется на 2 уровне/);
+
+    const q = g.createQuest({ title: 'Бег', difficulty: 3, stat: 'body', daily: true }).quest;
+    for (let i = 0; g.level().level < 3; i++) { g = on(addDays(MON, i)); g.complete(q.id); }
+    expect([...g.unlockedHeroes()].sort()).toEqual(['cat', 'druid', 'knight']);
+    g.setUser({ hero: 'druid' });
+    expect(g.hero()).toBe('druid');
+
+    // Включаем сюжет обратно: открытые герои никуда не деваются.
+    g.setUser({ story: true });
+    expect(g.storyOn()).toBe(true);
+    expect([...g.unlockedHeroes()].sort()).toEqual(['cat', 'druid', 'knight']);
+    expect(g.unlockedHeroes().has('viking')).toBe(false);
+  });
+});

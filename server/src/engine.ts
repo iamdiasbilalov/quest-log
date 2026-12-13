@@ -16,6 +16,8 @@ export interface UserData {
   name: string; hero: string | null; equipped: Partial<Record<Slot, string>>;
   /** Герои, открытые вне сюжета (выбранные до появления разблокировок). */
   heroes: string[];
+  /** Сюжет включён. Без сюжета герои открываются по уровню. */
+  story?: boolean;
 }
 export interface QuestRow {
   id: number; title: string; difficulty: number; stat: Stat; daily: boolean; days: number;
@@ -81,6 +83,7 @@ export class Game {
   ) {
     // Данные старых версий: уже выбранный герой остаётся открытым.
     d.user.heroes ??= d.user.hero && d.user.hero !== 'knight' ? [d.user.hero] : [];
+    d.user.story ??= true;
   }
 
   // ---------- запись ----------
@@ -110,10 +113,15 @@ export class Game {
     return h && h in G.HERO_STATS ? h : 'knight';
   }
   private storyRef(hero: G.HeroId, n: number) { return hero === 'knight' ? `story:${n}` : `story:${hero}:${n}`; }
-  /** Открытые герои: Рыцарь, герои из сюжетов и выбранные до разблокировок. */
+  storyOn() { return this.d.user.story !== false; }
+  /** Открытые герои: Рыцарь, герои из сюжетов (или по уровню, если сюжет выключен) и выбранные раньше. */
   unlockedHeroes(): Set<G.HeroId> {
     const set = new Set<G.HeroId>(['knight']);
     for (const h of this.d.user.heroes) if (h in G.HERO_STATS) set.add(h as G.HeroId);
+    if (!this.storyOn()) {
+      const lvl = this.level().level;
+      for (const h of G.HERO_IDS) if (lvl >= G.HERO_LEVELS[h]) set.add(h);
+    }
     for (const [hero, a] of Object.entries(G.ARCS) as [G.HeroId, (typeof G.ARCS)[G.HeroId]][]) {
       for (const ch of a.chapters) if (ch.unlock && this.hasRef(this.storyRef(hero, ch.n))) set.add(ch.unlock);
     }
@@ -346,9 +354,10 @@ export class Game {
         total: G.ARCS[id].chapters.length,
         ready: !!a?.chapters.some(c => c.ready),
         source: G.unlockSource(id),
+        level: G.HERO_LEVELS[id],
       };
     });
-    return { ...this.arc(this.hero()), roster };
+    return { ...this.arc(this.hero()), enabled: this.storyOn(), roster };
   }
 
   profile() {
@@ -381,7 +390,7 @@ export class Game {
     const hero: G.HeroId | null = this.hero();
 
     return {
-      user: { name: this.d.user.name, hero: this.hero(), equipped: this.d.user.equipped },
+      user: { name: this.d.user.name, hero: this.hero(), equipped: this.d.user.equipped, story: this.storyOn() },
       today,
       level: lvl.level,
       rank: G.rankFor(lvl.level),
@@ -394,6 +403,7 @@ export class Game {
       total: quests.length,
       stats,
       perk: hero ? { stat: G.HERO_STATS[hero], percent: G.HERO_PERK * 100 } : null,
+      // Без сюжета сюжетные достижения не показываем.
       achievements: G.achievements({
         total: quests.length, bestStreak: best, level: lvl.level,
         hasEpic: quests.some(c => c.difficulty === 3), purchases: this.d.purchases.filter(p => p.kind === 'reward').length,
@@ -402,7 +412,7 @@ export class Game {
         chapters: this.quests('story').length,
         mainDone: G.CHAPTERS.every(ch => this.hasRef(this.storyRef('knight', ch.n))),
         heroes: this.unlockedHeroes().size,
-      }),
+      }).filter(a => this.storyOn() || !G.STORY_ACHIEVEMENTS.includes(a.id)),
       log,
       activity,
       daily: {
@@ -661,13 +671,26 @@ export class Game {
     return {};
   }
 
-  setUser(patch: { name?: string; hero?: string }) {
-    if (patch.hero !== undefined) {
-      if (!(patch.hero in G.HERO_STATS)) throw notFound('Герой не найден');
-      if (!this.unlockedHeroes().has(patch.hero as G.HeroId)) {
-        const src = G.unlockSource(patch.hero as G.HeroId);
-        throw new GameError(409, src ? `Этот герой присоединится после главы ${src.chapter} «${src.place}»` : 'Герой ещё не открыт', 'locked');
+  setUser(input: { name?: string; hero?: string; story?: boolean }) {
+    const patch: Partial<UserData> = {};
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.story !== undefined && input.story !== this.storyOn()) {
+      // Уже открытые герои остаются открытыми при любом переключении.
+      patch.heroes = [...this.unlockedHeroes()].filter(h => h !== 'knight');
+      patch.story = input.story;
+    }
+    if (input.hero !== undefined) {
+      const hero = input.hero as G.HeroId;
+      if (!(hero in G.HERO_STATS)) throw notFound('Герой не найден');
+      const open = new Set([...this.unlockedHeroes(), ...(patch.heroes ?? []) as G.HeroId[]]);
+      if (patch.story === false && this.level().level >= G.HERO_LEVELS[hero]) open.add(hero);
+      if (!open.has(hero)) {
+        const src = G.unlockSource(hero);
+        const off = (patch.story ?? this.storyOn()) === false;
+        throw new GameError(409, off ? `Герой откроется на ${G.HERO_LEVELS[hero]} уровне`
+          : src ? `Этот герой присоединится после главы ${src.chapter} «${src.place}»` : 'Герой ещё не открыт', 'locked');
       }
+      patch.hero = hero;
     }
     Object.assign(this.d.user, patch);
     this.sink.updateUser(patch);
@@ -695,6 +718,7 @@ export class Game {
   }
 
   claimStory(n: number) {
+    if (!this.storyOn()) throw new GameError(409, 'Сюжет выключен', 'story_off');
     const hero = this.hero();
     const ch = this.arc(hero).chapters.find(c => c.n === n);
     if (!ch) throw notFound('Глава не найдена');

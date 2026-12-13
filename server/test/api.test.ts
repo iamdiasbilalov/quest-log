@@ -51,6 +51,9 @@ describe('auth', () => {
     expect((await u.get('/api/state')).body.profile.user.hero).toBe('knight');
     db.prepare("UPDATE users SET heroes = '[\"samurai\"]'").run();
     expect((await u.patch('/api/auth/me', { name: 'Новое имя', hero: 'samurai' })).body).toMatchObject({ name: 'Новое имя', hero: 'samurai' });
+    expect((await u.patch('/api/auth/me', { story: false })).status).toBe(200);
+    expect((await u.get('/api/state')).body.profile.user.story).toBe(false);
+    expect((await u.post('/api/story/1/claim')).status).toBe(409);
     expect((await u.patch('/api/auth/me', { hero: 'dragon' })).status).toBe(400);
     expect((await u.get('/api/state')).body.profile.user).toMatchObject({ name: 'Новое имя', hero: 'samurai' });
     expect((await u.del('/api/auth/me', { password: 'nope' })).status).toBe(401);

@@ -9,6 +9,7 @@ import { HeroHeader } from './components/HeroHeader';
 import { QuestSheet } from './components/QuestSheet';
 import { RewardSheet } from './components/RewardSheet';
 import { HeroPicker } from './components/HeroPicker';
+import { heroById } from './components/Avatar';
 import { SettingsSheet } from './components/SettingsSheet';
 import { Celebrate } from './components/Celebrate';
 import { QuestsTab } from './components/QuestsTab';
@@ -87,7 +88,7 @@ export function App() {
   useEffect(() => { if (heroMissing) setModal(m => m ?? { kind: 'hero', first: true }); }, [heroMissing]);
 
   // Когда у текущего героя открывается новая глава, один раз показываем её вступление.
-  const storyHero = s?.story.hero;
+  const storyHero = s?.story.enabled ? s.story.hero : undefined;
   const openChapter = s && !heroMissing ? s.story.chapters.find(c => c.status === 'active')?.n : undefined;
   useEffect(() => {
     if (!openChapter || !storyHero || modal) return;
@@ -134,7 +135,9 @@ export function App() {
     const p = r.state.profile;
     if (r.levelUp) {
       play('level');
-      setModal({ kind: 'celebrate', type: 'level', title: 'Новый уровень!', text: `Звание: ${p.rank}. Получено очко навыка — загляни во вкладку «Герой».${r.levelUp % 3 === 1 ? ' Снаряжение героя стало лучше!' : ''}` });
+      // Без сюжета новые герои приходят с уровнем.
+      const joined = r.state.story.enabled ? [] : r.state.story.roster.filter(h => h.unlocked && h.id !== 'knight' && h.level === r.levelUp).map(h => heroById(h.id).name);
+      setModal({ kind: 'celebrate', type: 'level', title: 'Новый уровень!', text: `Звание: ${p.rank}. Получено очко навыка — загляни во вкладку «Герой».${r.levelUp % 3 === 1 ? ' Снаряжение героя стало лучше!' : ''}${joined.length ? ` К отряду присоединился новый герой: ${joined.join(', ')}!` : ''}` });
     } else if (g.goal) {
       play('level');
       setModal({ kind: 'celebrate', type: 'goal', title: 'Цель достигнута!', text: `«${g.goal.title}» — +${g.goal.xp} XP и ${g.goal.gold} монет.` });
@@ -162,7 +165,7 @@ export function App() {
   const p = s.profile;
   const badges = {
     week: s.week.challenges.some(c => c.progress >= c.target && !c.claimed) || (s.week.boss.defeated && !s.week.boss.claimed)
-      || s.story.chapters.some(c => c.ready),
+      || (s.story.enabled && s.story.chapters.some(c => c.ready)),
     hero: p.skills.points > 0 && p.skills.list.some(x => x.available),
   };
 
@@ -198,15 +201,20 @@ export function App() {
             onDelete={modal.reward && (async () => { setS((await api.deleteReward(modal.reward!.id)).state); })} />
         )}
         {modal?.kind === 'hero' && (
-          <HeroPicker current={p.user.hero} equipped={p.user.equipped} petStage={p.petStage} level={p.level} first={modal.first} roster={s.story.roster} onClose={() => setModal(null)}
-            onPick={async id => { await api.updateMe({ hero: id }); await load(); }} />
+          <HeroPicker current={p.user.hero} equipped={p.user.equipped} petStage={p.petStage} level={p.level} first={modal.first} roster={s.story.roster} story={s.story.enabled} onClose={() => setModal(null)}
+            onPick={async (id, story) => { await api.updateMe(story === s.story.enabled ? { hero: id } : { hero: id, story }); await load(); }} />
         )}
         {modal?.kind === 'settings' && (
-          <SettingsSheet name={p.user.name} email={email} cloud={cloud} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
+          <SettingsSheet name={p.user.name} email={email} cloud={cloud} story={s.story.enabled} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
         )}
         {modal?.kind === 'chapter' && (
           <ChapterSheet ch={s.story.chapters[modal.n - 1]} hero={s.story.hero} end={modal.end} gained={modal.gained} onClose={() => setModal(null)}
-            onPlay={async id => { if (await pickHero(id)) setModal(null); }} />
+            onPlay={async id => { if (await pickHero(id)) setModal(null); }}
+            onSkip={!modal.end && s.story.hero === 'knight' && modal.n === 1 ? async () => {
+              setModal(null);
+              try { await api.updateMe({ story: false }); await load(); toast('Сюжет выключен. Включить можно в настройках'); }
+              catch (e) { toast((e as Error).message); }
+            } : undefined} />
         )}
         {modal?.kind === 'celebrate' && <Celebrate kind={modal.type} title={modal.title} text={modal.text} p={p} onClose={() => setModal(null)} />}
 

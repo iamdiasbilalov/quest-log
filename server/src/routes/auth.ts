@@ -39,9 +39,9 @@ export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
 
   r.patch('/me', requireAuth(db), (req, res) => {
     const c = ctx(req);
-    const { hero, ...rest } = updateMeSchema.parse(req.body);
-    // Смена героя идёт через движок: он проверяет, что герой уже открыт.
-    if (hero !== undefined) play(c, g => g.setUser({ hero }));
+    const { hero, story, ...rest } = updateMeSchema.parse(req.body);
+    // Смена героя и сюжета идёт через движок: он проверяет, что герой уже открыт.
+    if (hero !== undefined || story !== undefined) play(c, g => g.setUser({ hero, story }));
     updateUser(db, c.userId, rest);
     res.json(publicUser(findUser(db, c.userId)!));
   });

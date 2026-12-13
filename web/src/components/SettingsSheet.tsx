@@ -8,12 +8,13 @@ interface Props {
   name: string;
   email?: string;
   cloud?: boolean;
+  story: boolean;
   onRenamed: () => void;
   onLogout: () => void;
   onClose: () => void;
 }
 
-export function SettingsSheet({ name: initial, email, cloud, onRenamed, onLogout, onClose }: Props) {
+export function SettingsSheet({ name: initial, email, cloud, story, onRenamed, onLogout, onClose }: Props) {
   const [name, setName] = useState(initial);
   const [sound, setSnd] = useState(soundOn());
   const [push, setPush] = useState(false);
@@ -39,6 +40,10 @@ export function SettingsSheet({ name: initial, email, cloud, onRenamed, onLogout
     if (!name.trim() || name.trim() === initial) return;
     run(async () => { await api.updateMe({ name: name.trim() }); onRenamed(); return 'Имя сохранено'; });
   };
+  const toggleStory = () => run(async () => {
+    await api.updateMe({ story: !story }); onRenamed();
+    return story ? 'Сюжет выключен. Новые герои будут открываться с уровнем' : 'Сюжет включён — загляни во вкладку «Поход»';
+  });
   const togglePush = () => run(async () => {
     if (push) { await disablePush(); setPush(false); return 'Напоминания выключены'; }
     await enablePush(); setPush(true); return 'Напоминания включены';
@@ -68,6 +73,11 @@ export function SettingsSheet({ name: initial, email, cloud, onRenamed, onLogout
         </div>
       </form>
 
+      <div className="toggle-row">
+        <div><b>Сюжет</b><small>История в главах с боссами. Без неё новые герои открываются с уровнем, а открытые остаются</small></div>
+        <button className={`tgl${story ? ' on' : ''}`} role="switch" aria-checked={story} aria-label="Сюжет"
+          disabled={busy} onClick={toggleStory}><i /></button>
+      </div>
       <div className="toggle-row">
         <div><b>Звуки</b><small>Звук при выполнении, покупке и новом уровне</small></div>
         <button className={`tgl${sound ? ' on' : ''}`} role="switch" aria-checked={sound} aria-label="Звуки"

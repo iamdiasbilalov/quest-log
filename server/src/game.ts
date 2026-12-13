@@ -317,6 +317,14 @@ export const ARCS: Record<HeroId, { title: string; chapters: Chapter[] }> = {
   ]),
 };
 
+/** Достижения, которые имеют смысл только с сюжетом. */
+export const STORY_ACHIEVEMENTS: string[] = ['story1', 'chapters10', 'saga'];
+
+/** Без сюжета герои открываются по уровню. */
+export const HERO_LEVELS: Record<HeroId, number> = {
+  knight: 1, cat: 2, druid: 3, ninja: 4, viking: 5, archer: 6, pirate: 7, mage: 8, robot: 10, samurai: 12,
+};
+
 /** Кто и в какой главе открывает героя. */
 export function unlockSource(hero: HeroId): { by: HeroId; chapter: number; place: string } | null {
   for (const [by, a] of Object.entries(ARCS) as [HeroId, (typeof ARCS)[HeroId]][]) {

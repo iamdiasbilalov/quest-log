@@ -22,6 +22,7 @@ export const updateMeSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   tz: tz.optional(),
   hero: z.enum(HERO_IDS).optional(),
+  story: z.boolean().optional(),
 });
 
 export const passwordSchema = z.object({

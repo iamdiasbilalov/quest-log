@@ -299,6 +299,7 @@ export function AdventureTab({ onChapter, onHero }: { onChapter: OnChapter; onHe
   return (
     <section className="sec">
       <div className="shead"><h2>Поход</h2></div>
+      {!s.story.enabled ? <WeekTab /> : <>
       <div className="seg" role="tablist">
         {([['story', 'Сюжет', storyReady], ['week', 'Неделя', weekReady]] as const).map(([k, n, dot]) => (
           <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>
@@ -307,13 +308,16 @@ export function AdventureTab({ onChapter, onHero }: { onChapter: OnChapter; onHe
         ))}
       </div>
       {view === 'story' ? <StoryView onChapter={onChapter} onHero={onHero} /> : <WeekTab />}
+      </>}
     </section>
   );
 }
 
 /** Окно главы: вступление или (после прохождения) развязка, награда и новый герой. */
-export function ChapterSheet({ ch, hero, end, gained, onPlay, onClose }: {
-  ch: Chapter; hero: string; end: boolean; gained?: Gained; onPlay: (id: string) => void; onClose: () => void;
+export function ChapterSheet({ ch, hero, end, gained, onPlay, onSkip, onClose }: {
+  ch: Chapter; hero: string; end: boolean; gained?: Gained; onPlay: (id: string) => void;
+  /** Самое первое вступление: можно сразу отказаться от сюжета. */
+  onSkip?: () => void; onClose: () => void;
 }) {
   const newHero = end && ch.reward.hero ? heroById(ch.reward.hero) : null;
   return (
@@ -358,8 +362,12 @@ export function ChapterSheet({ ch, hero, end, gained, onPlay, onClose }: {
           {newHero && gained ? <>
             <button className="btn ghost" onClick={onClose}>Позже</button>
             <button className="btn" onClick={() => onPlay(newHero.id)}>Играть за {heroAcc(newHero.id)}</button>
-          </> : <button className="btn" onClick={onClose}>{end ? 'Дальше' : 'В путь'}</button>}
+          </> : <>
+            {onSkip && <button className="btn ghost" onClick={onSkip}>Без сюжета</button>}
+            <button className="btn" onClick={onClose}>{end ? 'Дальше' : 'В путь'}</button>
+          </>}
         </div>
+        {onSkip && <p className="note">Сюжет можно выключить или включить в любой момент в настройках.</p>}
       </div>
     </Sheet>
   );

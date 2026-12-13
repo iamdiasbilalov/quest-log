@@ -171,6 +171,8 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN heroes TEXT NOT NULL DEFAULT '[]';
   UPDATE users SET heroes = json_array(hero) WHERE hero IS NOT NULL AND hero <> 'knight';
   `,
+  // v7: сюжет можно выключить.
+  `ALTER TABLE users ADD COLUMN story INTEGER NOT NULL DEFAULT 1;`,
 ];
 
 export function openDb(file: string): DB {
