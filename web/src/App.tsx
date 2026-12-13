@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, appConfig, isLocal, me, setUnauthorizedHandler, token, type Res } from './api';
 import { connectCloud, onExternalChange } from './local/store';
+import { online } from './local/online';
 import { Ctx, fly, type GameCtx } from './game';
 import { play } from './sound';
 import type { GameState, Goal, Quest, Reward, User } from './types';
@@ -37,6 +38,7 @@ export function App() {
   const [s, setS] = useState<GameState | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [, setCfgTick] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const [hiddenAnn, setHiddenAnn] = useState(() => { try { return localStorage.getItem('questlog.announcement.hidden') ?? ''; } catch { return ''; } });
   const email = user?.email;
@@ -81,7 +83,12 @@ export function App() {
   useEffect(() => {
     if (!isLocal) return;
     onExternalChange(load);
-    connectCloud().then(setCloud);
+    // Онлайн-режим артефакта: объявление, блокировки и набор игроков приходят из общей базы.
+    online.onConfig(() => { setAnnouncement(online.config.announcement); setCfgTick(t => t + 1); });
+    connectCloud().then(ok => {
+      setCloud(ok);
+      if (ok) { me().then(setUser); setAnnouncement(online.config.announcement); }
+    });
   }, [load]);
   // Ежедневные квесты сбрасываются в полночь: обновляемся при возвращении в приложение.
   useEffect(() => {
@@ -164,6 +171,17 @@ export function App() {
     return (
       <div className="center">
         {loadError ? <div><p>{loadError}</p><button className="btn" onClick={load}>Повторить</button></div> : <p className="display">Загрузка героя…</p>}
+      </div>
+    );
+  }
+
+  if (isLocal && (online.blockedMe || online.closedForMe)) {
+    return (
+      <div className="center gate">
+        <div>
+          <h1 className="display">Квест-лист</h1>
+          <p>{online.blockedMe ? 'Доступ к игре закрыт администратором.' : 'Набор новых игроков сейчас закрыт. Загляните позже.'}</p>
+        </div>
       </div>
     );
   }

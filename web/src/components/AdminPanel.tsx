@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { admin, type AdminStats, type AdminUser, type AdminUserDetail, type AppConfig } from '../api';
+import { admin, isLocal, type AdminStats, type AdminUser, type AdminUserDetail, type AppConfig } from '../api';
 import { STATS } from '../types';
 import { Avatar, heroById } from './Avatar';
 import { Sheet } from './Sheet';
 
 /** Админ-панель: сводка, игроки и настройки. Открывается из настроек у администраторов. */
-export function AdminPanel({ myId, onClose }: { myId?: number; onClose: () => void }) {
+export function AdminPanel({ myId, onClose }: { myId?: number | string; onClose: () => void }) {
   const [view, setView] = useState<'stats' | 'users' | 'settings'>('stats');
   return (
     <div className="admin">
@@ -103,13 +103,13 @@ export function ago(ts: number | null) {
   return new Date(ts).toLocaleDateString('ru-RU');
 }
 
-function UsersView({ myId }: { myId?: number }) {
+function UsersView({ myId }: { myId?: number | string }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'new' | 'seen' | 'xp'>('new');
   const [list, setList] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | string | null>(null);
 
   const load = useCallback(async (offset = 0) => {
     try {
@@ -139,7 +139,7 @@ function UsersView({ myId }: { myId?: number }) {
             <span className="ul-ava"><Avatar hero={u.hero} level={u.level} progress={0} ring={false} /></span>
             <span className="ul-main">
               <b>{u.name}{u.id === myId && <em className="tag">вы</em>}{u.role === 'admin' && <em className="tag gold">админ</em>}{u.blocked && <em className="tag red">заблокирован</em>}</b>
-              <small>{u.email}</small>
+              {u.email && <small>{isLocal ? `Аккаунт Claude: ${u.email}` : u.email}</small>}
               <small>Ур. {u.level} · {u.quests} квест. · был {ago(u.lastSeen)}</small>
             </span>
           </button>
@@ -151,7 +151,7 @@ function UsersView({ myId }: { myId?: number }) {
   </>;
 }
 
-function UserSheet({ id, me, onClose, onChanged }: { id: number; me: boolean; onClose: () => void; onChanged: () => void }) {
+function UserSheet({ id, me, onClose, onChanged }: { id: number | string; me: boolean; onClose: () => void; onChanged: () => void }) {
   const [u, setU] = useState<AdminUserDetail | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -179,7 +179,7 @@ function UserSheet({ id, me, onClose, onChanged }: { id: number; me: boolean; on
           <div className="picked-ava"><Avatar hero={u.hero} level={u.level} progress={0} ring={false} /></div>
           <div>
             <b className="display">{u.name}</b>
-            <p>{u.email}</p>
+            {u.email && <p>{isLocal ? `Аккаунт Claude: ${u.email}` : u.email}</p>}
             <small>{u.role === 'admin' ? 'Администратор' : 'Игрок'}{u.blocked ? ' · заблокирован' : ''} · {heroById(u.hero).name}</small>
           </div>
         </div>
@@ -195,6 +195,7 @@ function UserSheet({ id, me, onClose, onChanged }: { id: number; me: boolean; on
           <div><dt>Был в игре</dt><dd>{ago(u.lastSeen)}</dd></div>
           <div><dt>Часовой пояс</dt><dd>{u.tz}</dd></div>
         </dl>
+        {isLocal && <p className="note">Квесты и история игрока видны только ему самому. Здесь — только сводка.</p>}
         {u.log.length > 0 && <details className="ulog">
           <summary>Последние действия</summary>
           <ul>{u.log.map(l => <li key={l.type + l.id}><span>{l.title}</span><small>{l.gold < 0 ? `${l.gold} мон.` : `+${l.amount} XP`} · {ago(l.at)}</small></li>)}</ul>
@@ -207,22 +208,22 @@ function UserSheet({ id, me, onClose, onChanged }: { id: number; me: boolean; on
             onClick={() => act(() => admin.update(id, { blocked: !u.blocked }), u.blocked ? 'Игрок разблокирован' : 'Игрок заблокирован')}>
             {u.blocked ? 'Разблокировать' : 'Заблокировать'}
           </button>
-          <button type="button" className="btn ghost" disabled={busy}
+          {!isLocal && <button type="button" className="btn ghost" disabled={busy}
             onClick={() => act(() => admin.update(id, { role: u.role === 'admin' ? 'user' : 'admin' }), u.role === 'admin' ? 'Права администратора сняты' : 'Теперь это администратор')}>
             {u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}
-          </button>
+          </button>}
         </div>}
-        <form onSubmit={reset}>
+        {!isLocal && <form onSubmit={reset}>
           <label htmlFor="adm-pass">Новый пароль игроку</label>
           <div className="row">
             <input id="adm-pass" type="text" minLength={6} autoComplete="off" placeholder="Минимум 6 символов" value={pass} onChange={e => setPass(e.target.value)} />
             <button className="btn ghost" disabled={busy || pass.length < 6}>Сбросить</button>
           </div>
-        </form>
+        </form>}
         {!me && (!confirmDel
-          ? <button type="button" className="danger" onClick={() => setConfirmDel(true)}>Удалить игрока</button>
+          ? <button type="button" className="danger" onClick={() => setConfirmDel(true)}>{isLocal ? 'Убрать из списка' : 'Удалить игрока'}</button>
           : <div className="dangerzone">
-            <p>Игрок «{u.name}» и вся его история будут удалены навсегда.</p>
+            <p>{isLocal ? `Игрок «${u.name}» пропадёт из списка, пока снова не зайдёт в игру. Его прогресс останется у него.` : `Игрок «${u.name}» и вся его история будут удалены навсегда.`}</p>
             <div className="prow" style={{ marginTop: 0 }}>
               <button type="button" className="btn ghost" onClick={() => setConfirmDel(false)}>Отмена</button>
               <button type="button" className="btn" disabled={busy} onClick={() => act(() => admin.remove(id), '', true)}>Удалить</button>
@@ -253,8 +254,8 @@ function SettingsView() {
 
   return <>
     <div className="toggle-row">
-      <div><b>Регистрация открыта</b><small>Когда выключено, новые игроки не смогут создать аккаунт. Вход работает как обычно</small></div>
-      <button type="button" className={`tgl${cfg.registration ? ' on' : ''}`} role="switch" aria-checked={cfg.registration} aria-label="Регистрация открыта"
+      <div><b>{isLocal ? 'Набор новых игроков' : 'Регистрация открыта'}</b><small>{isLocal ? 'Когда выключено, новые люди увидят «набор закрыт». Те, кто уже играет, продолжают как обычно' : 'Когда выключено, новые игроки не смогут создать аккаунт. Вход работает как обычно'}</small></div>
+      <button type="button" className={`tgl${cfg.registration ? ' on' : ''}`} role="switch" aria-checked={cfg.registration} aria-label={isLocal ? 'Набор новых игроков' : 'Регистрация открыта'}
         disabled={busy} onClick={() => save({ registration: !cfg.registration }, cfg.registration ? 'Регистрация закрыта' : 'Регистрация открыта')}><i /></button>
     </div>
     <label htmlFor="adm-ann">Объявление для всех игроков</label>

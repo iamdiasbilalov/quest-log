@@ -485,3 +485,6 @@ input[type=date], input[type=time] { width: 100%; min-height: 48px; border-radiu
 .ulog li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
 .ulog small { color: var(--mute); white-space: nowrap; }
 .admin textarea, .panel textarea { width: 100%; border-radius: 10px; border: 2px solid var(--line); background: var(--card); color: var(--ink); padding: 10px 14px; font: inherit; font-size: 16px; resize: vertical; }
+.gate { text-align: center; padding: 24px; }
+.gate h1 { font-size: 34px; margin: 0 0 10px; }
+.gate p { color: var(--mute); max-width: 30ch; margin: 0 auto; }

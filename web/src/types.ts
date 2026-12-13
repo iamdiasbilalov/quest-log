@@ -13,7 +13,7 @@ export type Shop = GameState['shop'];
 export type ShopItem = Shop['items'][number];
 export type Slot = ShopItem['slot'];
 
-export interface User { id: number; name: string; email: string; tz: string; hero: string | null; role?: 'user' | 'admin' }
+export interface User { id: number | string; name: string; email: string; tz: string; hero: string | null; role?: 'user' | 'admin' }
 
 export interface QuestInput {
   title: string; difficulty: number; stat: Stat; daily: boolean; days?: number;

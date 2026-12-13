@@ -1,6 +1,7 @@
 import type { GameState, Gained, QuestInput, RewardInput, Slot, User } from './types';
 import { ApiError } from './api-error';
 import { runLocal } from './local/store';
+import { online, onlineAdmin } from './local/online';
 
 export { ApiError };
 
@@ -124,8 +125,11 @@ export const api = isLocal ? local : remote;
 // ---------- публичные настройки и админ-панель (только версия с сервером) ----------
 
 export interface AppConfig { registration: boolean; announcement: string }
-export const appConfig = (): Promise<AppConfig> => isLocal ? Promise.resolve({ registration: true, announcement: '' }) : req<AppConfig>('GET', '/auth/config');
-export const me = (): Promise<User | null> => isLocal ? Promise.resolve(null) : req<User>('GET', '/auth/me');
+export const appConfig = (): Promise<AppConfig> => isLocal ? Promise.resolve(online.config) : req<AppConfig>('GET', '/auth/config');
+/** В артефакте игрок — это аккаунт Claude; администратор — владелец или редактор артефакта. */
+export const me = (): Promise<User | null> => isLocal
+  ? Promise.resolve(online.connected ? { id: online.id!, name: '', email: '', tz: timeZone(), hero: null, role: online.admin ? 'admin' : 'user' } : null)
+  : req<User>('GET', '/auth/me');
 
 export interface AdminStats {
   users: number; newWeek: number; activeDay: number; activeWeek: number; blocked: number; storyOff: number;
@@ -134,7 +138,7 @@ export interface AdminStats {
   heroes: { id: string; n: number }[];
 }
 export interface AdminUser {
-  id: number; name: string; email: string; role: 'user' | 'admin'; blocked: boolean;
+  id: number | string; name: string; email: string; role: 'user' | 'admin'; blocked: boolean;
   createdAt: number; lastSeen: number | null; hero: string; xp: number; level: number; quests: number;
 }
 export interface AdminUserDetail extends Omit<AdminUser, 'quests'> {
@@ -143,14 +147,16 @@ export interface AdminUserDetail extends Omit<AdminUser, 'quests'> {
   log: { type: string; id: number; title: string; amount: number; gold: number; at: number }[];
 }
 
-export const admin = {
+const remoteAdmin = {
   stats: () => req<AdminStats>('GET', '/admin/stats'),
   users: (p: { q?: string; sort?: 'new' | 'seen' | 'xp'; offset?: number }) =>
     req<{ total: number; users: AdminUser[] }>('GET', '/admin/users?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))),
-  user: (id: number) => req<AdminUserDetail>('GET', `/admin/users/${id}`),
-  update: (id: number, patch: { role?: 'user' | 'admin'; blocked?: boolean }) => req<{ ok: true }>('PATCH', `/admin/users/${id}`, patch),
-  resetPassword: (id: number, password: string) => req<void>('POST', `/admin/users/${id}/password`, { password }),
-  remove: (id: number) => req<void>('DELETE', `/admin/users/${id}`),
+  user: (id: number | string) => req<AdminUserDetail>('GET', `/admin/users/${id}`),
+  update: (id: number | string, patch: { role?: 'user' | 'admin'; blocked?: boolean }) => req<{ ok: true }>('PATCH', `/admin/users/${id}`, patch),
+  resetPassword: (id: number | string, password: string) => req<void>('POST', `/admin/users/${id}/password`, { password }),
+  remove: (id: number | string) => req<void>('DELETE', `/admin/users/${id}`),
   settings: () => req<AppConfig>('GET', '/admin/settings'),
   saveSettings: (s: Partial<AppConfig>) => req<AppConfig>('PUT', '/admin/settings', s),
 };
+
+export const admin: typeof remoteAdmin = isLocal ? onlineAdmin : remoteAdmin;

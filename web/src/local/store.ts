@@ -5,6 +5,7 @@
 import { ALL_DAYS, localDay } from '../../../server/src/game';
 import { Game, GameError, emptyData, memorySink, seed, type Data } from '../../../server/src/engine';
 import { ApiError } from '../api-error';
+import { publishSummary, startOnline } from './online';
 
 interface Saved { v: 2; updated: number; data: Data }
 
@@ -69,6 +70,29 @@ function persist() {
   saved.updated = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* приватный режим */ }
   push();
+  summarySoon();
+}
+
+// ---- сводка для админ-панели (онлайн-режим) ----
+let summaryTimer: ReturnType<typeof setTimeout> | undefined;
+function summarySoon() {
+  if (!remote) return;
+  clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(summary, 1500);
+}
+function summary() {
+  try {
+    const g = new Game(saved.data, memorySink(saved.data), today());
+    const p = g.profile();
+    const st = g.story();
+    publishSummary({
+      name: p.user.name, hero: p.user.hero, level: p.level, rank: p.rank, xp: p.xp, gold: p.gold, quests: p.total,
+      streak: p.streak, bestStreak: p.bestStreak, story: p.user.story, chapters: st.roster.reduce((a, h) => a + h.done, 0),
+      heroes: st.roster.filter(h => h.unlocked).length,
+      achievements: p.achievements.filter(a => a.unlocked).length, achievementsTotal: p.achievements.length,
+      stats: p.stats, days: Object.fromEntries(p.activity.filter(a => a.count).map(a => [a.day, a.count])), tz: tz(),
+    });
+  } catch { /* сводка не важна для игры */ }
 }
 
 /** Выполнить действие движка над локальными данными. */
@@ -94,6 +118,7 @@ export async function connectCloud(): Promise<boolean> {
     if (!db || !user) return false;
     const id = await user.id();
     if (!id) return false;
+    await startOnline(db, user, id);
     const ref: DocRef = db.doc(`data/users/${id}/${CLOUD_DOC}`);
     const snap = await ref.get();
     if (snap.exists) {
@@ -112,6 +137,7 @@ export async function connectCloud(): Promise<boolean> {
       remote = ref;
       if (saved.updated) push();
     }
+    if (remote) summary();
     return !!remote;
   } catch {
     return false;
