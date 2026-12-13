@@ -175,3 +175,53 @@ describe('reminders', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toMatchObject({ n: 0 });
   });
 });
+
+describe('admin', () => {
+  it('makes the first user an admin and lets them manage players and settings', async () => {
+    const admin = await register('boss@example.com');
+    const player = await register('player@example.com');
+    expect((await admin.get('/api/auth/me')).body.role).toBe('admin');
+    expect((await player.get('/api/auth/me')).body.role).toBe('user');
+    expect((await player.get('/api/admin/stats')).status).toBe(403);
+
+    const stats = await admin.get('/api/admin/stats');
+    expect(stats.body).toMatchObject({ users: 2, newWeek: 2, activeDay: 2 });
+    expect(stats.body.signups).toHaveLength(14);
+
+    const list = await admin.get('/api/admin/users?q=player');
+    expect(list.body.total).toBe(1);
+    const id = list.body.users[0].id;
+    expect((await admin.get(`/api/admin/users/${id}`)).body).toMatchObject({ email: 'player@example.com', level: 1, role: 'user' });
+
+    // Блокировка: игрок не может ни играть, ни войти.
+    expect((await admin.patch(`/api/admin/users/${id}`, { blocked: true })).status).toBe(200);
+    expect((await player.get('/api/state')).status).toBe(403);
+    expect((await request(app).post('/api/auth/login').send({ email: 'player@example.com', password: 'secret123' })).status).toBe(403);
+    await admin.patch(`/api/admin/users/${id}`, { blocked: false });
+
+    // Сброс пароля.
+    expect((await admin.post(`/api/admin/users/${id}/password`, { password: 'fresh123' })).status).toBe(204);
+    expect((await request(app).post('/api/auth/login').send({ email: 'player@example.com', password: 'fresh123' })).status).toBe(200);
+
+    // Нельзя лишить прав себя и последнего администратора.
+    const me = (await admin.get('/api/auth/me')).body.id;
+    expect((await admin.patch(`/api/admin/users/${me}`, { role: 'user' })).status).toBe(409);
+    expect((await admin.del(`/api/admin/users/${me}`)).status).toBe(409);
+
+    // Закрытая регистрация и объявление.
+    expect((await admin.put('/api/admin/settings', { registration: false, announcement: 'Скоро обновление' })).body).toEqual({ registration: false, announcement: 'Скоро обновление' });
+    expect((await request(app).get('/api/auth/config')).body).toEqual({ registration: false, announcement: 'Скоро обновление' });
+    expect((await request(app).post('/api/auth/register').send({ email: 'late@example.com', password: 'secret123', name: 'X' })).status).toBe(403);
+
+    // Удаление игрока.
+    expect((await admin.del(`/api/admin/users/${id}`)).status).toBe(204);
+    expect((await admin.get('/api/admin/stats')).body.users).toBe(1);
+  });
+
+  it('promotes emails from ADMIN_EMAILS', async () => {
+    app = createApp(db, { rateLimit: false, adminEmails: ['owner@example.com'] });
+    await register('first@example.com');
+    const owner = await register('owner@example.com');
+    expect((await owner.get('/api/auth/me')).body.role).toBe('admin');
+  });
+});

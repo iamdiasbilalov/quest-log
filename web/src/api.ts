@@ -120,3 +120,37 @@ const local: typeof remote = {
 };
 
 export const api = isLocal ? local : remote;
+
+// ---------- публичные настройки и админ-панель (только версия с сервером) ----------
+
+export interface AppConfig { registration: boolean; announcement: string }
+export const appConfig = (): Promise<AppConfig> => isLocal ? Promise.resolve({ registration: true, announcement: '' }) : req<AppConfig>('GET', '/auth/config');
+export const me = (): Promise<User | null> => isLocal ? Promise.resolve(null) : req<User>('GET', '/auth/me');
+
+export interface AdminStats {
+  users: number; newWeek: number; activeDay: number; activeWeek: number; blocked: number; storyOff: number;
+  quests: number; questsDay: number;
+  signups: { day: string; n: number }[]; completions: { day: string; n: number }[];
+  heroes: { id: string; n: number }[];
+}
+export interface AdminUser {
+  id: number; name: string; email: string; role: 'user' | 'admin'; blocked: boolean;
+  createdAt: number; lastSeen: number | null; hero: string; xp: number; level: number; quests: number;
+}
+export interface AdminUserDetail extends Omit<AdminUser, 'quests'> {
+  tz: string; story: boolean; rank: string; gold: number; streak: number; bestStreak: number; quests: number;
+  stats: Record<string, number>; achievements: number; achievementsTotal: number; heroes: number; chapters: number;
+  log: { type: string; id: number; title: string; amount: number; gold: number; at: number }[];
+}
+
+export const admin = {
+  stats: () => req<AdminStats>('GET', '/admin/stats'),
+  users: (p: { q?: string; sort?: 'new' | 'seen' | 'xp'; offset?: number }) =>
+    req<{ total: number; users: AdminUser[] }>('GET', '/admin/users?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))),
+  user: (id: number) => req<AdminUserDetail>('GET', `/admin/users/${id}`),
+  update: (id: number, patch: { role?: 'user' | 'admin'; blocked?: boolean }) => req<{ ok: true }>('PATCH', `/admin/users/${id}`, patch),
+  resetPassword: (id: number, password: string) => req<void>('POST', `/admin/users/${id}/password`, { password }),
+  remove: (id: number) => req<void>('DELETE', `/admin/users/${id}`),
+  settings: () => req<AppConfig>('GET', '/admin/settings'),
+  saveSettings: (s: Partial<AppConfig>) => req<AppConfig>('PUT', '/admin/settings', s),
+};

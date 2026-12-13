@@ -9,12 +9,14 @@ interface Props {
   email?: string;
   cloud?: boolean;
   story: boolean;
+  isAdmin?: boolean;
+  onAdmin?: () => void;
   onRenamed: () => void;
   onLogout: () => void;
   onClose: () => void;
 }
 
-export function SettingsSheet({ name: initial, email, cloud, story, onRenamed, onLogout, onClose }: Props) {
+export function SettingsSheet({ name: initial, email, cloud, story, isAdmin, onAdmin, onRenamed, onLogout, onClose }: Props) {
   const [name, setName] = useState(initial);
   const [sound, setSnd] = useState(soundOn());
   const [push, setPush] = useState(false);
@@ -64,6 +66,8 @@ export function SettingsSheet({ name: initial, email, cloud, story, onRenamed, o
       <p className="note" style={{ marginTop: -8 }}>
         {isLocal ? (cloud ? 'Прогресс сохраняется в вашем аккаунте Claude и виден только вам.' : 'Прогресс сохраняется на этом устройстве.') : email}
       </p>
+
+      {isAdmin && <button type="button" className="btn ghost wide admin-open" onClick={onAdmin}>Админ-панель</button>}
 
       <form onSubmit={rename}>
         <label htmlFor="acc-name">Имя героя</label>

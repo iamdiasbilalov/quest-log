@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isLocal, setUnauthorizedHandler, token, type Res } from './api';
+import { api, appConfig, isLocal, me, setUnauthorizedHandler, token, type Res } from './api';
 import { connectCloud, onExternalChange } from './local/store';
 import { Ctx, fly, type GameCtx } from './game';
 import { play } from './sound';
-import type { GameState, Goal, Quest, Reward } from './types';
+import type { GameState, Goal, Quest, Reward, User } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { HeroHeader } from './components/HeroHeader';
 import { QuestSheet } from './components/QuestSheet';
 import { RewardSheet } from './components/RewardSheet';
 import { HeroPicker } from './components/HeroPicker';
+import { AdminPanel } from './components/AdminPanel';
 import { heroById } from './components/Avatar';
 import { SettingsSheet } from './components/SettingsSheet';
 import { Celebrate } from './components/Celebrate';
@@ -34,7 +35,11 @@ interface Toast { text: string; undo?: () => void }
 export function App() {
   const [authed, setAuthed] = useState(isLocal || !!token.get());
   const [s, setS] = useState<GameState | null>(null);
-  const [email, setEmail] = useState<string>();
+  const [user, setUser] = useState<User | null>(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const [hiddenAnn, setHiddenAnn] = useState(() => { try { return localStorage.getItem('questlog.announcement.hidden') ?? ''; } catch { return ''; } });
+  const email = user?.email;
   const [cloud, setCloud] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<Tab>('quests');
@@ -70,7 +75,8 @@ export function App() {
   useEffect(() => { if (authed) load(); }, [authed, load]);
   useEffect(() => {
     if (!authed || isLocal) return;
-    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token.get()}` } }).then(r => r.ok ? r.json() : null).then(u => u && setEmail(u.email)).catch(() => {});
+    me().then(setUser).catch(() => {});
+    appConfig().then(c => setAnnouncement(c.announcement)).catch(() => {});
   }, [authed]);
   useEffect(() => {
     if (!isLocal) return;
@@ -151,7 +157,7 @@ export function App() {
     openReward: reward => setModal({ kind: 'reward', reward }),
   }, [s, run, toast, busy, toggleQuest]);
 
-  const logout = () => { token.clear(); setAuthed(false); setS(null); setModal(null); setTab('quests'); };
+  const logout = () => { token.clear(); setAuthed(false); setS(null); setModal(null); setTab('quests'); setUser(null); setAdminOpen(false); };
 
   if (!authed) return <AuthScreen onDone={() => setAuthed(true)} />;
   if (!s || !ctx) {
@@ -162,7 +168,10 @@ export function App() {
     );
   }
 
+  if (adminOpen && user?.role === 'admin') return <AdminPanel myId={user.id} onClose={() => { setAdminOpen(false); window.scrollTo(0, 0); }} />;
+
   const p = s.profile;
+  const showAnn = !!announcement && announcement !== hiddenAnn;
   const badges = {
     week: s.week.challenges.some(c => c.progress >= c.target && !c.claimed) || (s.week.boss.defeated && !s.week.boss.claimed)
       || (s.story.enabled && s.story.chapters.some(c => c.ready)),
@@ -174,6 +183,15 @@ export function App() {
       <div className="app">
         <HeroHeader p={p} onAvatar={() => setModal({ kind: 'hero' })} />
         <main className="wrap">
+          {tab === 'quests' && showAnn && (
+            <div className="announce" role="status">
+              <p>{announcement}</p>
+              <button type="button" aria-label="Скрыть объявление" onClick={() => {
+                setHiddenAnn(announcement);
+                try { localStorage.setItem('questlog.announcement.hidden', announcement); } catch { /* ignore */ }
+              }}>×</button>
+            </div>
+          )}
           {tab === 'quests' && <QuestsTab />}
           {tab === 'goals' && <GoalsTab />}
           {tab === 'week' && <AdventureTab onChapter={(n, end, gained) => setModal({ kind: 'chapter', n, end, gained })} onHero={pickHero} />}
@@ -205,7 +223,8 @@ export function App() {
             onPick={async (id, story) => { await api.updateMe(story === s.story.enabled ? { hero: id } : { hero: id, story }); await load(); }} />
         )}
         {modal?.kind === 'settings' && (
-          <SettingsSheet name={p.user.name} email={email} cloud={cloud} story={s.story.enabled} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
+          <SettingsSheet name={p.user.name} email={email} cloud={cloud} story={s.story.enabled} isAdmin={user?.role === 'admin'}
+            onAdmin={() => { setModal(null); setAdminOpen(true); window.scrollTo(0, 0); }} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
         )}
         {modal?.kind === 'chapter' && (
           <ChapterSheet ch={s.story.chapters[modal.n - 1]} hero={s.story.hero} end={modal.end} gained={modal.gained} onClose={() => setModal(null)}

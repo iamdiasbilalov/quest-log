@@ -4,37 +4,55 @@ import { rateLimit } from 'express-rate-limit';
 import type { DB } from '../db.js';
 import { HttpError } from '../errors.js';
 import { deleteMeSchema, loginSchema, passwordSchema, registerSchema, updateMeSchema } from '../schemas.js';
-import { createUser, deleteUser, findUserByEmail, findUser, play, setPassword, updateUser } from '../service.js';
+import { createUser, deleteUser, findUserByEmail, findUser, getSettings, play, setPassword, setRole, updateUser, type UserRow } from '../service.js';
+import { config } from '../config.js';
 import { ctx, requireAuth, signToken } from '../auth.js';
 import { localDay } from '../game.js';
 
-const publicUser = (u: { id: number; name: string; email: string; tz: string; hero: string | null }) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz, hero: u.hero });
+const publicUser = (u: UserRow) => ({ id: u.id, name: u.name, email: u.email, tz: u.tz, hero: u.hero, role: u.role });
 
-export function authRouter(db: DB, opts: { rateLimit?: boolean } = {}) {
+export function authRouter(db: DB, opts: { rateLimit?: boolean; adminEmails?: string[] } = {}) {
+  const admins = opts.adminEmails ?? config.adminEmails;
+  /** Email из ADMIN_EMAILS получает права администратора. */
+  const promote = (u: UserRow) => {
+    if (u.role !== 'admin' && admins.includes(u.email.toLowerCase())) { setRole(db, u.id, 'admin'); return findUser(db, u.id)!; }
+    return u;
+  };
+
   const r = Router();
   const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
     message: { error: 'Слишком много попыток, попробуйте позже', code: 'rate_limited' } });
   if (opts.rateLimit !== false) r.use(['/register', '/login'], limiter);
 
+  // Публичные настройки для экрана входа и объявление для всех игроков.
+  r.get('/config', (_req, res) => {
+    const s = getSettings(db);
+    res.json({ registration: s.registration, announcement: s.announcement });
+  });
+
   r.post('/register', async (req, res) => {
     const body = registerSchema.parse(req.body);
+    const admin = admins.includes(body.email);
+    if (!getSettings(db).registration && !admin) throw new HttpError(403, 'Регистрация сейчас закрыта', 'registration_closed');
     if (findUserByEmail(db, body.email)) throw new HttpError(409, 'Этот email уже зарегистрирован', 'email_taken');
     const passwordHash = await bcrypt.hash(body.password, 10);
     const tz = body.tz ?? 'UTC';
-    const user = createUser(db, { email: body.email, name: body.name, passwordHash, tz, today: localDay(tz) });
+    const user = createUser(db, { email: body.email, name: body.name, passwordHash, tz, today: localDay(tz), admin });
     res.status(201).json({ token: signToken(user.id), user: publicUser(user) });
   });
 
   r.post('/login', async (req, res) => {
     const body = loginSchema.parse(req.body);
-    const user = findUserByEmail(db, body.email);
-    const ok = user && await bcrypt.compare(body.password, user.password_hash);
-    if (!user || !ok) throw new HttpError(401, 'Неверный email или пароль', 'bad_credentials');
+    const found = findUserByEmail(db, body.email);
+    const ok = found && await bcrypt.compare(body.password, found.password_hash);
+    if (!found || !ok) throw new HttpError(401, 'Неверный email или пароль', 'bad_credentials');
+    if (found.blocked) throw new HttpError(403, 'Аккаунт заблокирован. Обратитесь к администратору', 'blocked');
+    const user = promote(found);
     res.json({ token: signToken(user.id), user: publicUser(user) });
   });
 
   r.get('/me', requireAuth(db), (req, res) => {
-    res.json(publicUser(findUser(db, ctx(req).userId)!));
+    res.json(publicUser(promote(findUser(db, ctx(req).userId)!)));
   });
 
   r.patch('/me', requireAuth(db), (req, res) => {

@@ -173,6 +173,14 @@ const MIGRATIONS: string[] = [
   `,
   // v7: сюжет можно выключить.
   `ALTER TABLE users ADD COLUMN story INTEGER NOT NULL DEFAULT 1;`,
+  // v8: роли и блокировка, время последнего входа. Первый пользователь — администратор.
+  `
+  ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin'));
+  ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0 CHECK (blocked IN (0,1));
+  ALTER TABLE users ADD COLUMN last_seen INTEGER;
+  UPDATE users SET last_seen = created_at;
+  UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users);
+  `,
 ];
 
 export function openDb(file: string): DB {

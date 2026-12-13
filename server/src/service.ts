@@ -8,6 +8,7 @@ import { Game, GameError, seed, type Data, type Sink, type Table, type Tables, t
 export interface UserRow {
   id: number; email: string; name: string; password_hash: string; tz: string;
   hero: string | null; equipped: string; heroes: string; story: number; created_at: number;
+  role: 'user' | 'admin'; blocked: number; last_seen: number | null;
 }
 
 export interface Ctx { db: DB; userId: number; today: string }
@@ -22,10 +23,13 @@ export function findUser(db: DB, id: number) {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
 }
 
-export function createUser(db: DB, data: { email: string; name: string; passwordHash: string; tz: string; today: string }): UserRow {
+/** Первый зарегистрированный пользователь становится администратором. */
+export function createUser(db: DB, data: { email: string; name: string; passwordHash: string; tz: string; today: string; admin?: boolean }): UserRow {
   return tx(db, () => {
-    const r = db.prepare('INSERT INTO users (email, name, password_hash, tz, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(data.email, data.name, data.passwordHash, data.tz, Date.now());
+    const first = !(db.prepare('SELECT 1 FROM users LIMIT 1').get());
+    const now = Date.now();
+    const r = db.prepare('INSERT INTO users (email, name, password_hash, tz, created_at, last_seen, role) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(data.email, data.name, data.passwordHash, data.tz, now, now, first || data.admin ? 'admin' : 'user');
     const userId = Number(r.lastInsertRowid);
     seed(loadGame(db, userId, data.today));
     return findUser(db, userId)!;
@@ -40,6 +44,32 @@ export function updateUser(db: DB, id: number, data: { name?: string; tz?: strin
 
 export function setPassword(db: DB, id: number, passwordHash: string) {
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+}
+
+export function setRole(db: DB, id: number, role: 'user' | 'admin') {
+  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+}
+export function setBlocked(db: DB, id: number, blocked: boolean) {
+  db.prepare('UPDATE users SET blocked = ? WHERE id = ?').run(blocked ? 1 : 0, id);
+}
+/** Отмечает визит не чаще раза в минуту, чтобы не писать в базу на каждый запрос. */
+export function touch(db: DB, u: UserRow) {
+  const now = Date.now();
+  if (!u.last_seen || now - u.last_seen > 60_000) db.prepare('UPDATE users SET last_seen = ? WHERE id = ?').run(now, u.id);
+}
+
+// ---------- настройки приложения ----------
+
+export interface AppSettings { registration: boolean; announcement: string }
+export function getSettings(db: DB): AppSettings {
+  const rows = db.prepare("SELECT key, value FROM app_settings WHERE key IN ('registration', 'announcement')").all() as { key: string; value: string }[];
+  const m = new Map(rows.map(r => [r.key, r.value]));
+  return { registration: m.get('registration') !== 'closed', announcement: m.get('announcement') ?? '' };
+}
+export function saveSettings(db: DB, s: Partial<AppSettings>) {
+  const put = db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  if (s.registration !== undefined) put.run('registration', s.registration ? 'open' : 'closed');
+  if (s.announcement !== undefined) put.run('announcement', s.announcement);
 }
 
 /** Удаляет пользователя; квесты, награды и история удаляются каскадом. */

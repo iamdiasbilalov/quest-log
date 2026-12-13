@@ -18,5 +18,7 @@ export const config = {
   jwtTtl: '60d',
   dbPath: process.env.DB_PATH ?? path.resolve(here, '../data/quest-log.db'),
   corsOrigin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map(s => s.trim()) : undefined,
+  /** Эти email получают права администратора при регистрации и входе. */
+  adminEmails: (process.env.ADMIN_EMAILS ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
   webDist: process.env.WEB_DIST ?? path.resolve(here, '../../web/dist'),
 };
