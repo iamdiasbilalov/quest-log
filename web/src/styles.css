@@ -247,7 +247,8 @@ input[type=date], input[type=time] { width: 100%; min-height: 48px; border-radiu
 .boss.won { background: #1b2925; }
 .boss-pic svg { width: 120px; height: 120px; display: block; }
 .boss-art { animation: bob 2.4s ease-in-out infinite; }
-.boss-art.defeated { animation: none; opacity: .75; }
+.boss-art.defeated { animation: none; }
+.boss-art.defeated .boss-body { filter: grayscale(.85) brightness(.7); }
 @keyframes bob { 50% { transform: translateY(-4px); } }
 .boss-info small { color: #d39a96; font-weight: 800; font-size: 13px; }
 .boss-info h3 { font-size: 26px; margin: 2px 0; }

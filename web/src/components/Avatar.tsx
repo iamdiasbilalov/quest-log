@@ -27,11 +27,11 @@ const STEEL = '#9aa5ae';
 // ---------- общие части портрета ----------
 
 /** Тень на правой стороне формы и светлая кромка слева. */
-const shade = (d: string, o = 0.24) => <path d={d} fill="#000" opacity={o} />;
-const light = (d: string, o = 0.22, w = 1.4) => <path d={d} fill="none" stroke="#fff" strokeWidth={w} strokeLinecap="round" opacity={o} />;
+export const shade = (d: string, o = 0.24) => <path d={d} fill="#000" opacity={o} />;
+export const light = (d: string, o = 0.22, w = 1.4) => <path d={d} fill="none" stroke="#fff" strokeWidth={w} strokeLinecap="round" opacity={o} />;
 
-const SHOULDERS = 'M8 122C10 100 27 88 48 84H72C93 88 110 100 112 122Z';
-const SHOULDER_SHADE = 'M60 84H72C93 88 110 100 112 122H60Z';
+export const SHOULDERS = 'M8 122C10 100 27 88 48 84H72C93 88 110 100 112 122Z';
+export const SHOULDER_SHADE = 'M60 84H72C93 88 110 100 112 122H60Z';
 const MALE = 'M45 48C45 34 51 27 60 27S75 34 75 48C75 60 69 70 60 73C51 70 45 60 45 48Z';
 const FEMALE = 'M46 48C46 34 52 28 60 28S74 34 74 48C74 59 68 68 60 71C52 68 46 59 46 48Z';
 const FACE_SHADE = 'M65 28C71 31 75 38 75 48C75 60 69 70 60 73C66 66 69 57 68.5 47C68 38 67 32 65 28Z';
@@ -55,7 +55,7 @@ function Eye({ x, eye, female }: { x: number; eye: string; female?: boolean }) {
 }
 
 /** Шея, уши, лицо и черты лица. */
-function Face({ skin, eye, brow, lip = '#9a5a4c', female, stern, old, smirk }: FaceProps) {
+export function Face({ skin, eye, brow, lip = '#9a5a4c', female, stern, old, smirk }: FaceProps) {
   const face = female ? FEMALE : MALE;
   return (
     <g>
