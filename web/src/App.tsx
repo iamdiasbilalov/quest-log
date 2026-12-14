@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, appConfig, isLocal, me, setUnauthorizedHandler, token, type Res } from './api';
+import { api, appConfig, friends, isLocal, me, setUnauthorizedHandler, token, type FriendsState, type Res } from './api';
 import { connectCloud, onExternalChange } from './local/store';
 import { online } from './local/online';
 import { Ctx, fly, type GameCtx } from './game';
@@ -19,6 +19,7 @@ import { GoalSheet, GoalsTab } from './components/GoalsTab';
 import { AdventureTab, ChapterSheet, heroAcc } from './components/Story';
 import { ShopTab } from './components/ShopTab';
 import { HeroTab } from './components/HeroTab';
+import { FriendsBlock } from './components/Friends';
 import { TabBar, type Tab } from './components/TabBar';
 
 type Modal =
@@ -43,6 +44,9 @@ export function App() {
   const [hiddenAnn, setHiddenAnn] = useState(() => { try { return localStorage.getItem('questlog.announcement.hidden') ?? ''; } catch { return ''; } });
   const email = user?.email;
   const [cloud, setCloud] = useState(false);
+  const [cloudChecked, setCloudChecked] = useState(!isLocal);
+  const [fr, setFr] = useState<FriendsState | null>(null);
+  const [frError, setFrError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<Tab>('quests');
   const [modal, setModal] = useState<Modal>(null);
@@ -68,6 +72,23 @@ export function App() {
     }
   }, [toast]);
 
+  /** Друзья: список, заявки и «подбодрили» — показываем новое подбадривание один раз. */
+  const loadFriends = useCallback(async () => {
+    if (isLocal && !online.connected) return;
+    try {
+      const st = await friends.list();
+      setFr(st); setFrError('');
+      let seen = 0;
+      try { seen = Number(localStorage.getItem('questlog.cheers.seen') ?? 0); } catch { /* ignore */ }
+      const fresh = st.friends.filter(f => f.cheeredMe && f.cheeredMe > seen);
+      if (fresh.length) {
+        try { localStorage.setItem('questlog.cheers.seen', String(Math.max(...fresh.map(f => f.cheeredMe!)))); } catch { /* ignore */ }
+        const who = fresh.map(f => f.name);
+        toast(who.length === 1 ? `🔥 ${who[0]} подбадривает тебя — так держать!` : `🔥 Тебя подбадривают: ${who.join(', ')}`);
+      }
+    } catch (e) { setFrError((e as Error).message); }
+  }, [toast]);
+
   const load = useCallback(async () => {
     try { setS(await api.state()); setLoadError(''); }
     catch (e) { setLoadError((e as Error).message); }
@@ -78,24 +99,25 @@ export function App() {
   useEffect(() => {
     if (!authed || isLocal) return;
     me().then(setUser).catch(() => {});
+    loadFriends();
     appConfig().then(c => setAnnouncement(c.announcement)).catch(() => {});
-  }, [authed]);
+  }, [authed, loadFriends]);
   useEffect(() => {
     if (!isLocal) return;
     onExternalChange(load);
     // Онлайн-режим артефакта: объявление, блокировки и набор игроков приходят из общей базы.
     online.onConfig(() => { setAnnouncement(online.config.announcement); setCfgTick(t => t + 1); });
     connectCloud().then(ok => {
-      setCloud(ok);
-      if (ok) { me().then(setUser); setAnnouncement(online.config.announcement); }
+      setCloud(ok); setCloudChecked(true);
+      if (ok) { me().then(setUser); setAnnouncement(online.config.announcement); loadFriends(); }
     });
-  }, [load]);
+  }, [load, loadFriends]);
   // Ежедневные квесты сбрасываются в полночь: обновляемся при возвращении в приложение.
   useEffect(() => {
-    const onVis = () => { if (!document.hidden && authed) load(); };
+    const onVis = () => { if (!document.hidden && authed) { load(); loadFriends(); } };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [authed, load]);
+  }, [authed, load, loadFriends]);
 
   const heroMissing = !!s && !s.profile.user.hero;
   useEffect(() => { if (heroMissing) setModal(m => m ?? { kind: 'hero', first: true }); }, [heroMissing]);
@@ -193,7 +215,7 @@ export function App() {
   const badges = {
     week: s.week.challenges.some(c => c.progress >= c.target && !c.claimed) || (s.week.boss.defeated && !s.week.boss.claimed)
       || (s.story.enabled && s.story.chapters.some(c => c.ready)),
-    hero: p.skills.points > 0 && p.skills.list.some(x => x.available),
+    hero: (p.skills.points > 0 && p.skills.list.some(x => x.available)) || (fr?.incoming.length ?? 0) > 0,
   };
 
   return (
@@ -214,9 +236,9 @@ export function App() {
           {tab === 'goals' && <GoalsTab />}
           {tab === 'week' && <AdventureTab onChapter={(n, end, gained) => setModal({ kind: 'chapter', n, end, gained })} onHero={pickHero} />}
           {tab === 'shop' && <ShopTab />}
-          {tab === 'hero' && <HeroTab onHero={() => setModal({ kind: 'hero' })} onSettings={() => setModal({ kind: 'settings' })} />}
+          {tab === 'hero' && <HeroTab friends={<FriendsBlock p={p} state={fr} error={frError} off={!cloudChecked ? false : isLocal && !cloud} onReload={loadFriends} toast={toast} />} onHero={() => setModal({ kind: 'hero' })} onSettings={() => setModal({ kind: 'settings' })} />}
         </main>
-        <TabBar tab={tab} badges={badges} onChange={t => { setTab(t); window.scrollTo(0, 0); }} />
+        <TabBar tab={tab} badges={badges} onChange={t => { setTab(t); window.scrollTo(0, 0); if (t === 'hero') loadFriends(); }} />
 
         {modal?.kind === 'quest' && (
           <QuestSheet quest={modal.quest} preset={modal.preset} goals={s.goals} perkStat={p.perk?.stat} onClose={() => setModal(null)}

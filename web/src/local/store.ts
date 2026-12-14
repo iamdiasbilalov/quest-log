@@ -86,7 +86,7 @@ function summary() {
     const p = g.profile();
     const st = g.story();
     publishSummary({
-      name: p.user.name, hero: p.user.hero, level: p.level, rank: p.rank, xp: p.xp, gold: p.gold, quests: p.total,
+      name: p.user.name, hero: p.user.hero, equipped: p.user.equipped as Record<string, string>, petStage: p.petStage, level: p.level, rank: p.rank, xp: p.xp, gold: p.gold, quests: p.total,
       streak: p.streak, bestStreak: p.bestStreak, story: p.user.story, chapters: st.roster.reduce((a, h) => a + h.done, 0),
       heroes: st.roster.filter(h => h.unlocked).length,
       achievements: p.achievements.filter(a => a.unlocked).length, achievementsTotal: p.achievements.length,

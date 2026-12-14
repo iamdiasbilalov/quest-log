@@ -181,6 +181,19 @@ const MIGRATIONS: string[] = [
   UPDATE users SET last_seen = created_at;
   UPDATE users SET role = 'admin' WHERE id = (SELECT MIN(id) FROM users);
   `,
+  // v9: друзья. Строка (user_id → friend_id) — «я добавил его»; дружба — когда есть обе строки.
+  `
+  ALTER TABLE users ADD COLUMN friend_code TEXT;
+  CREATE UNIQUE INDEX users_friend_code ON users(friend_code) WHERE friend_code IS NOT NULL;
+  CREATE TABLE friends (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    friend_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    cheered_at INTEGER,
+    PRIMARY KEY (user_id, friend_id)
+  );
+  CREATE INDEX friends_friend ON friends(friend_id);
+  `,
 ];
 
 export function openDb(file: string): DB {

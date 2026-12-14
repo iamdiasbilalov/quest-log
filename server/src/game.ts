@@ -564,3 +564,34 @@ export const ACHIEVEMENTS: { id: string; icon: string; title: string; descriptio
 export function achievements(s: AchievementInput) {
   return ACHIEVEMENTS.map(({ test, ...a }) => ({ ...a, unlocked: test(s) }));
 }
+
+// ---------- друзья ----------
+
+/** Код друга: 6 символов без похожих букв и цифр (нет O/0, I/1). */
+export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const MAX_FRIENDS = 50;
+/** Подбодрить друга можно раз в сутки. */
+export const CHEER_EVERY = 20 * 60 * 60 * 1000;
+
+export function randomCode(): string {
+  let s = '';
+  for (let i = 0; i < 6; i++) s += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  return s;
+}
+/** Постоянный код из идентификатора (для версии без сервера): FNV-1a. */
+export function codeFromId(id: string): string {
+  let h = 0x811c9dc5;
+  let s = '';
+  for (let round = 0; s.length < 6; round++) {
+    for (const ch of id + ':' + round) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+    for (let x = h, i = 0; i < 3 && s.length < 6; i++, x = Math.floor(x / 32)) s += CODE_ALPHABET[x % 32];
+  }
+  return s;
+}
+/** Код, введённый человеком: регистр, пробелы и дефисы не важны. */
+export const normalizeCode = (raw: string) => raw.toUpperCase().replace(/[\s\-#]/g, '');
+/** Квестов за последние 7 дней по счётчикам «день → количество». */
+export function weekCount(days: Record<string, number>, today: string): number {
+  const from = addDays(today, -6);
+  return Object.entries(days).reduce((a, [d, n]) => a + (d >= from && d <= today ? n : 0), 0);
+}

@@ -1,7 +1,7 @@
 import type { GameState, Gained, QuestInput, RewardInput, Slot, User } from './types';
 import { ApiError } from './api-error';
 import { runLocal } from './local/store';
-import { online, onlineAdmin } from './local/online';
+import { online, onlineAdmin, onlineFriends } from './local/online';
 
 export { ApiError };
 
@@ -160,3 +160,29 @@ const remoteAdmin = {
 };
 
 export const admin: typeof remoteAdmin = isLocal ? onlineAdmin : remoteAdmin;
+
+// ---------- друзья ----------
+
+export interface Friend {
+  id: number | string; name: string; hero: string; equipped: Record<string, string>; petStage: number;
+  level: number; rank: string; xp: number; quests: number; streak: number;
+  /** Квестов за последние 7 дней. */
+  week: number;
+  lastSeen: number | null;
+  /** Я уже подбодрил его за последние сутки. */
+  cheered: boolean;
+  /** Когда он подбодрил меня (за последние сутки). */
+  cheeredMe: number | null;
+}
+export interface FriendsState { code: string; friends: Friend[]; incoming: Friend[]; outgoing: Friend[]; suggestions: Friend[] }
+
+const remoteFriends = {
+  list: () => req<FriendsState>('GET', '/friends'),
+  add: (code: string) => req<{ name: string; mutual: boolean }>('POST', '/friends', { code }),
+  addById: (_id: number | string): Promise<{ name: string; mutual: boolean }> => Promise.reject(new ApiError(400, 'Добавляйте друзей по коду')),
+  accept: (id: number | string) => req<{ ok: true }>('POST', `/friends/${id}/accept`),
+  remove: (id: number | string) => req<void>('DELETE', `/friends/${id}`),
+  cheer: (id: number | string) => req<{ ok: true }>('POST', `/friends/${id}/cheer`),
+};
+
+export const friends: typeof remoteFriends = isLocal ? onlineFriends : remoteFriends;

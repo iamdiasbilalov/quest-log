@@ -10,6 +10,7 @@ import { GameError } from './engine.js';
 import { pushRouter } from './push.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { friendsRouter } from './routes/friends.js';
 import { gameRouter } from './routes/game.js';
 
 export interface AppOptions { webDist?: string; corsOrigin?: string[]; rateLimit?: boolean; adminEmails?: string[] }
@@ -34,6 +35,7 @@ export function createApp(db: DB, opts: AppOptions = {}) {
   app.get('/api/health', (_req, res) => { res.json({ ok: true }); });
   app.use('/api/auth', authRouter(db, { rateLimit: opts.rateLimit, adminEmails: opts.adminEmails }));
   app.use('/api/admin', adminRouter(db));
+  app.use('/api/friends', friendsRouter(db));
   app.use('/api/push', pushRouter(db));
   app.use('/api', gameRouter(db));
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Нет такого адреса API', 'not_found')));

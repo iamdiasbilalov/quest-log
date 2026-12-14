@@ -8,7 +8,7 @@ import { Game, GameError, seed, type Data, type Sink, type Table, type Tables, t
 export interface UserRow {
   id: number; email: string; name: string; password_hash: string; tz: string;
   hero: string | null; equipped: string; heroes: string; story: number; created_at: number;
-  role: 'user' | 'admin'; blocked: number; last_seen: number | null;
+  role: 'user' | 'admin'; blocked: number; last_seen: number | null; friend_code: string | null;
 }
 
 export interface Ctx { db: DB; userId: number; today: string }

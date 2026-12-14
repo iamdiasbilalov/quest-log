@@ -225,3 +225,51 @@ describe('admin', () => {
     expect((await owner.get('/api/auth/me')).body.role).toBe('admin');
   });
 });
+
+describe('friends', () => {
+  it('adds by code, accepts, cheers and removes', async () => {
+    const a = await register('a@example.com');
+    const b = await register('b@example.com');
+    const c = await register('c@example.com');
+    const codeA = (await a.get('/api/friends')).body.code as string;
+    expect(codeA).toMatch(/^[A-Z2-9]{6}$/);
+    expect((await a.get('/api/friends')).body.code).toBe(codeA);
+
+    expect((await b.post('/api/friends', { code: 'ZZZZZZ' })).status).toBe(404);
+    expect((await a.post('/api/friends', { code: codeA })).status).toBe(400);
+    const add = await b.post('/api/friends', { code: ` ${codeA.toLowerCase().slice(0, 3)}-${codeA.slice(3)} ` });
+    expect(add.status).toBe(201);
+    expect(add.body.mutual).toBe(false);
+
+    const inc = (await a.get('/api/friends')).body;
+    expect(inc.incoming).toHaveLength(1);
+    expect(inc.friends).toHaveLength(0);
+    expect((await b.get('/api/friends')).body.outgoing).toHaveLength(1);
+    const bId = inc.incoming[0].id;
+    // До дружбы подбодрить нельзя.
+    const aId = (await b.get('/api/friends')).body.outgoing[0].id;
+    expect((await b.post(`/api/friends/${aId}/cheer`)).status).toBe(409);
+
+    expect((await a.post(`/api/friends/${bId}/accept`)).status).toBe(200);
+    const fa = (await a.get('/api/friends')).body;
+    expect(fa.friends).toHaveLength(1);
+    expect(fa.friends[0]).toMatchObject({ name: 'Герой', level: 1, week: 0, cheered: false, cheeredMe: null });
+    expect((await a.post(`/api/friends/${bId}/cheer`)).status).toBe(200);
+    expect((await a.post(`/api/friends/${bId}/cheer`)).status).toBe(409);
+    const fb = (await b.get('/api/friends')).body;
+    expect(fb.friends[0].cheeredMe).toBeGreaterThan(0);
+
+    // Квест друга виден в его недельном счёте.
+    const q = (await b.post('/api/quests', { title: 'Зарядка', difficulty: 1, stat: 'body' })).body.quest;
+    expect((await b.post(`/api/quests/${q.id}/complete`)).status).toBe(200);
+    expect((await a.get('/api/friends')).body.friends[0].week).toBe(1);
+
+    // Третий игрок не может принять несуществующую заявку.
+    expect((await c.post(`/api/friends/${bId}/accept`)).status).toBe(404);
+
+    expect(fb.friends[0].id).toBe(aId);
+    expect((await b.del(`/api/friends/${aId}`)).status).toBe(204);
+    expect((await a.get('/api/friends')).body.friends).toHaveLength(0);
+    expect((await a.get('/api/friends')).body.incoming).toHaveLength(0);
+  });
+});

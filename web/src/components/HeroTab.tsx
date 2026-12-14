@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { api } from '../api';
 import { useGame } from '../game';
 import { play } from '../sound';
@@ -34,7 +35,7 @@ function Activity({ data, today }: { data: Profile['activity']; today: string })
 
 const fmtTime = (ts: number) => new Date(ts).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function HeroTab({ onHero, onSettings }: { onHero: () => void; onSettings: () => void }) {
+export function HeroTab({ onHero, onSettings, friends }: { onHero: () => void; onSettings: () => void; friends?: ReactNode }) {
   const { s, run, toast } = useGame();
   const p = s.profile;
   const max = Math.max(10, ...Object.values(p.stats));
@@ -44,6 +45,7 @@ export function HeroTab({ onHero, onSettings }: { onHero: () => void; onSettings
     <section className="sec">
       <div className="shead"><h2>Герой</h2><div className="btns"><button className="btn ghost" onClick={onHero}>Сменить героя</button><button className="btn ghost" onClick={onSettings}>Настройки</button></div></div>
       <Activity data={p.activity} today={p.today} />
+      {friends}
       {p.perk && <p className="perk"><b>{hero.name}:</b> +{p.perk.percent}% опыта за квесты на «{STAT_NAMES[p.perk.stat as Stat]}»</p>}
       <div className="grid2">
         {STATS.map(st => (
