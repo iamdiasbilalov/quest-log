@@ -3,6 +3,7 @@ import { api, isLocal } from '../api';
 import { disablePush, enablePush, pushEnabled, pushSupport } from '../push';
 import { setSound, soundOn } from '../sound';
 import { Sheet } from './Sheet';
+import { modeTitle } from './StoryMode';
 
 interface Props {
   name: string;
@@ -11,12 +12,14 @@ interface Props {
   story: boolean;
   isAdmin?: boolean;
   onAdmin?: () => void;
+  /** Открыть выбор режима игры (с сюжетом или без). */
+  onMode: () => void;
   onRenamed: () => void;
   onLogout: () => void;
   onClose: () => void;
 }
 
-export function SettingsSheet({ name: initial, email, cloud, story, isAdmin, onAdmin, onRenamed, onLogout, onClose }: Props) {
+export function SettingsSheet({ name: initial, email, cloud, story, isAdmin, onAdmin, onMode, onRenamed, onLogout, onClose }: Props) {
   const [name, setName] = useState(initial);
   const [sound, setSnd] = useState(soundOn());
   const [push, setPush] = useState(false);
@@ -42,10 +45,6 @@ export function SettingsSheet({ name: initial, email, cloud, story, isAdmin, onA
     if (!name.trim() || name.trim() === initial) return;
     run(async () => { await api.updateMe({ name: name.trim() }); onRenamed(); return 'Имя сохранено'; });
   };
-  const toggleStory = () => run(async () => {
-    await api.updateMe({ story: !story }); onRenamed();
-    return story ? 'Сюжет выключен. Новые герои будут открываться с уровнем' : 'Сюжет включён — загляни во вкладку «Поход»';
-  });
   const togglePush = () => run(async () => {
     if (push) { await disablePush(); setPush(false); return 'Напоминания выключены'; }
     await enablePush(); setPush(true); return 'Напоминания включены';
@@ -77,11 +76,10 @@ export function SettingsSheet({ name: initial, email, cloud, story, isAdmin, onA
         </div>
       </form>
 
-      <div className="toggle-row">
-        <div><b>Сюжет</b><small>История в главах с боссами. Без неё новые герои открываются с уровнем, а открытые остаются</small></div>
-        <button className={`tgl${story ? ' on' : ''}`} role="switch" aria-checked={story} aria-label="Сюжет"
-          disabled={busy} onClick={toggleStory}><i /></button>
-      </div>
+      <button type="button" className="toggle-row nav-row" onClick={onMode}>
+        <div><b>Режим игры</b><small>{story ? 'История в главах, герои приходят по сюжету' : 'Только квесты, герои открываются с уровнем'}</small></div>
+        <span className="nav-val">{modeTitle(story)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+      </button>
       <div className="toggle-row">
         <div><b>Звуки</b><small>Звук при выполнении, покупке и новом уровне</small></div>
         <button className={`tgl${sound ? ' on' : ''}`} role="switch" aria-checked={sound} aria-label="Звуки"

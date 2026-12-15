@@ -363,11 +363,11 @@ export function ChapterSheet({ ch, hero, end, gained, onPlay, onSkip, onClose }:
             <button className="btn ghost" onClick={onClose}>Позже</button>
             <button className="btn" onClick={() => onPlay(newHero.id)}>Играть за {heroAcc(newHero.id)}</button>
           </> : <>
-            {onSkip && <button className="btn ghost" onClick={onSkip}>Без сюжета</button>}
+            {onSkip && <button className="btn ghost" onClick={onSkip}>Играть без сюжета…</button>}
             <button className="btn" onClick={onClose}>{end ? 'Дальше' : 'В путь'}</button>
           </>}
         </div>
-        {onSkip && <p className="note">Сюжет можно выключить или включить в любой момент в настройках.</p>}
+        {onSkip && <p className="note">Режим игры можно сменить в любой момент в настройках — прогресс сохранится.</p>}
       </div>
     </Sheet>
   );

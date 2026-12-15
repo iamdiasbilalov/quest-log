@@ -13,6 +13,7 @@ import { HeroPicker } from './components/HeroPicker';
 import { AdminPanel } from './components/AdminPanel';
 import { heroById } from './components/Avatar';
 import { SettingsSheet } from './components/SettingsSheet';
+import { StoryModeSheet } from './components/StoryMode';
 import { Celebrate } from './components/Celebrate';
 import { QuestsTab } from './components/QuestsTab';
 import { GoalSheet, GoalsTab } from './components/GoalsTab';
@@ -31,6 +32,8 @@ type Modal =
   | { kind: 'settings' }
   | { kind: 'hero'; first?: boolean }
   | { kind: 'chapter'; n: number; end: boolean; gained?: { xp: number; gold: number; levelUp: number | null } }
+  /** Смена режима игры; back — куда вернуться, если передумал. */
+  | { kind: 'mode'; back: Modal }
   | null;
 
 interface Toast { text: string; undo?: () => void }
@@ -266,16 +269,23 @@ export function App() {
         )}
         {modal?.kind === 'settings' && (
           <SettingsSheet name={p.user.name} email={email} cloud={cloud} story={s.story.enabled} isAdmin={user?.role === 'admin'}
+            onMode={() => setModal({ kind: 'mode', back: { kind: 'settings' } })}
             onAdmin={() => { setModal(null); setAdminOpen(true); window.scrollTo(0, 0); }} onClose={() => setModal(null)} onRenamed={load} onLogout={logout} />
         )}
         {modal?.kind === 'chapter' && (
           <ChapterSheet ch={s.story.chapters[modal.n - 1]} hero={s.story.hero} end={modal.end} gained={modal.gained} onClose={() => setModal(null)}
             onPlay={async id => { if (await pickHero(id)) setModal(null); }}
-            onSkip={!modal.end && s.story.hero === 'knight' && modal.n === 1 ? async () => {
+            onSkip={!modal.end && s.story.hero === 'knight' && modal.n === 1 ? () => setModal({ kind: 'mode', back: modal }) : undefined} />
+        )}
+        {modal?.kind === 'mode' && (
+          <StoryModeSheet story={s.story} level={p.level}
+            onClose={() => setModal(m => (m?.kind === 'mode' ? m.back : m))}
+            onApply={async story => {
+              await api.updateMe({ story });
+              await load();
               setModal(null);
-              try { await api.updateMe({ story: false }); await load(); toast('Сюжет выключен. Включить можно в настройках'); }
-              catch (e) { toast((e as Error).message); }
-            } : undefined} />
+              toast(story ? 'Сюжет включён — загляни во вкладку «Поход»' : 'Теперь только квесты. Новые герои будут открываться с уровнем');
+            }} />
         )}
         {modal?.kind === 'celebrate' && <Celebrate kind={modal.type} title={modal.title} text={modal.text} p={p} onClose={() => setModal(null)} />}
 
