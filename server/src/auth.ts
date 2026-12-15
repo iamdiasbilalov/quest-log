@@ -19,7 +19,7 @@ declare module 'express-serve-static-core' {
  * Таймзона берётся из заголовка X-Timezone (телефон мог переехать), иначе из профиля.
  */
 export function requireAuth(db: DB) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     const header = req.headers.authorization ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
     if (!token) return next(new HttpError(401, 'Нужно войти', 'unauthorized'));
@@ -30,14 +30,14 @@ export function requireAuth(db: DB) {
     } catch {
       return next(new HttpError(401, 'Сессия истекла, войдите снова', 'unauthorized'));
     }
-    const user = findUser(db, userId);
+    const user = await findUser(db, userId);
     if (!user) return next(new HttpError(401, 'Пользователь не найден', 'unauthorized'));
     if (user.blocked) return next(new HttpError(403, 'Аккаунт заблокирован. Обратитесь к администратору', 'blocked'));
-    touch(db, user);
+    await touch(db, user);
     const tzHeader = req.header('x-timezone');
     const tz = tzHeader && isValidTimeZone(tzHeader) ? tzHeader : user.tz;
     // Запоминаем таймзону телефона: по ней приходят напоминания.
-    if (tz !== user.tz) updateUser(db, userId, { tz });
+    if (tz !== user.tz) await updateUser(db, userId, { tz });
     req.ctx = { db, userId, today: localDay(tz) };
     next();
   };
@@ -45,8 +45,8 @@ export function requireAuth(db: DB) {
 
 /** Пускает дальше только администраторов (после requireAuth). */
 export function requireAdmin(db: DB) {
-  return (req: Request, _res: Response, next: NextFunction) => {
-    const user = req.ctx && findUser(db, req.ctx.userId);
+  return async (req: Request, _res: Response, next: NextFunction) => {
+    const user = req.ctx && await findUser(db, req.ctx.userId);
     if (!user || user.role !== 'admin') return next(new HttpError(403, 'Нужны права администратора', 'forbidden'));
     next();
   };

@@ -6,8 +6,24 @@ services:
     environment:
       JWT_SECRET: ${JWT_SECRET:?Задайте JWT_SECRET в .env}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      DATABASE_URL: postgres://quest:${POSTGRES_PASSWORD:-quest}@db:5432/quest_log
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: quest
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quest}
+      POSTGRES_DB: quest_log
     volumes:
-      - quest-data:/data
+      - quest-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quest -d quest_log"]
+      interval: 5s
+      retries: 10
     restart: unless-stopped
 
 volumes:

@@ -1,16 +1,17 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { openDb, type DB } from '../src/db.js';
+import { openMemory, type DB } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { runReminders, type PushMessage } from '../src/push.js';
 
 let db: DB;
 let app: ReturnType<typeof createApp>;
 
-beforeEach(() => {
-  db = openDb(':memory:');
+beforeEach(async () => {
+  db = await openMemory();
   app = createApp(db, { rateLimit: false });
 });
+afterEach(async () => { await db.close(); });
 
 async function register(email = 'hero@example.com') {
   const res = await request(app).post('/api/auth/register').send({ email, password: 'secret123', name: 'Герой', tz: 'UTC' });
@@ -49,7 +50,7 @@ describe('auth', () => {
     expect(locked.status).toBe(409);
     expect(locked.body.error).toMatch(/Ледяная крепость/);
     expect((await u.get('/api/state')).body.profile.user.hero).toBe('knight');
-    db.prepare("UPDATE users SET heroes = '[\"samurai\"]'").run();
+    await db.run("UPDATE users SET heroes = '[\"samurai\"]'");
     expect((await u.patch('/api/auth/me', { name: 'Новое имя', hero: 'samurai' })).body).toMatchObject({ name: 'Новое имя', hero: 'samurai' });
     expect((await u.patch('/api/auth/me', { story: false })).status).toBe(200);
     expect((await u.get('/api/state')).body.profile.user.story).toBe(false);
@@ -160,7 +161,7 @@ describe('reminders', () => {
 
     // Если квест уже выполнен, напоминание не приходит.
     await u.patch(`/api/quests/${q.id}`, { remindAt: '08:05' });
-    db.exec('DELETE FROM reminder_log');
+    await db.exec('DELETE FROM reminder_log');
     await u.post(`/api/quests/${q.id}/complete`);
     expect(await runReminders(db, send, at)).toBe(0);
   });
@@ -172,7 +173,7 @@ describe('reminders', () => {
     const at = new Date();
     at.setUTCHours(8, 1, 0, 0);
     await runReminders(db, async () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); }, at);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toMatchObject({ n: 0 });
+    expect(await db.get('SELECT COUNT(*) AS n FROM push_subscriptions')).toMatchObject({ n: 0 });
   });
 });
 

@@ -35,58 +35,60 @@ export function adminRouter(db: DB) {
   const r = Router();
   r.use(requireAuth(db), requireAdmin(db));
 
-  const admins = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND blocked = 0").get() as { n: number }).n;
-  const target = (raw: string) => {
-    const u = findUser(db, idParam.parse(raw));
+  const admins = async () => (await db.get<{ n: number }>("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND blocked = 0"))!.n;
+  const target = async (raw: string) => {
+    const u = await findUser(db, idParam.parse(raw));
     if (!u) throw notFound('Игрок не найден');
     return u;
   };
 
-  r.get('/stats', (_req, res) => {
+  r.get('/stats', async (_req, res) => {
     const now = Date.now();
-    const one = <T>(sql: string, ...p: (string | number)[]) => db.prepare(sql).get(...p) as T;
-    const n = (sql: string, ...p: (string | number)[]) => one<{ n: number }>(sql, ...p).n;
+    const n = async (sql: string, ...p: (string | number)[]) => (await db.get<{ n: number }>(sql, ...p))!.n;
     const from = now - 13 * DAY;
-    const byDay = (sql: string) => {
-      const rows = db.prepare(sql).all(from) as { day: string; n: number }[];
+    const byDay = async (sql: string) => {
+      const rows = await db.all<{ day: string; n: number }>(sql, from);
       const m = new Map(rows.map(x => [x.day, x.n]));
       return Array.from({ length: 14 }, (_, i) => {
         const day = new Date(from + i * DAY).toISOString().slice(0, 10);
         return { day, n: m.get(day) ?? 0 };
       });
     };
-    const heroes = db.prepare("SELECT COALESCE(hero, 'knight') hero, COUNT(*) n FROM users GROUP BY 1").all() as { hero: string; n: number }[];
+    const heroes = await db.all<{ hero: string; n: number }>("SELECT COALESCE(hero, 'knight') hero, COUNT(*) n FROM users GROUP BY 1");
+    // Дата в UTC из миллисекунд.
+    const utcDay = "to_char(to_timestamp(created_at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD')";
     res.json({
-      users: n('SELECT COUNT(*) n FROM users'),
-      newWeek: n('SELECT COUNT(*) n FROM users WHERE created_at >= ?', now - 7 * DAY),
-      activeDay: n('SELECT COUNT(*) n FROM users WHERE last_seen >= ?', now - DAY),
-      activeWeek: n('SELECT COUNT(*) n FROM users WHERE last_seen >= ?', now - 7 * DAY),
-      blocked: n('SELECT COUNT(*) n FROM users WHERE blocked = 1'),
-      storyOff: n('SELECT COUNT(*) n FROM users WHERE story = 0'),
-      quests: n("SELECT COUNT(*) n FROM completions WHERE kind = 'quest'"),
-      questsDay: n("SELECT COUNT(*) n FROM completions WHERE kind = 'quest' AND created_at >= ?", now - DAY),
-      signups: byDay("SELECT date(created_at / 1000, 'unixepoch') day, COUNT(*) n FROM users WHERE created_at >= ? GROUP BY 1"),
-      completions: byDay("SELECT date(created_at / 1000, 'unixepoch') day, COUNT(*) n FROM completions WHERE kind = 'quest' AND created_at >= ? GROUP BY 1"),
+      users: await n('SELECT COUNT(*) n FROM users'),
+      newWeek: await n('SELECT COUNT(*) n FROM users WHERE created_at >= ?', now - 7 * DAY),
+      activeDay: await n('SELECT COUNT(*) n FROM users WHERE last_seen >= ?', now - DAY),
+      activeWeek: await n('SELECT COUNT(*) n FROM users WHERE last_seen >= ?', now - 7 * DAY),
+      blocked: await n('SELECT COUNT(*) n FROM users WHERE blocked = 1'),
+      storyOff: await n('SELECT COUNT(*) n FROM users WHERE story = 0'),
+      quests: await n("SELECT COUNT(*) n FROM completions WHERE kind = 'quest'"),
+      questsDay: await n("SELECT COUNT(*) n FROM completions WHERE kind = 'quest' AND created_at >= ?", now - DAY),
+      signups: await byDay(`SELECT ${utcDay} AS day, COUNT(*) n FROM users WHERE created_at >= ? GROUP BY 1`),
+      completions: await byDay(`SELECT ${utcDay} AS day, COUNT(*) n FROM completions WHERE kind = 'quest' AND created_at >= ? GROUP BY 1`),
       heroes: HERO_IDS.map(id => ({ id, n: heroes.find(h => h.hero === id)?.n ?? 0 })).sort((a, b) => b.n - a.n),
     });
   });
 
-  r.get('/users', (req, res) => {
+  r.get('/users', async (req, res) => {
     const { q, sort, offset, limit } = listSchema.parse(req.query);
-    const where = q ? 'WHERE u.email LIKE ? OR u.name LIKE ?' : '';
+    const where = q ? 'WHERE u.email ILIKE ? OR u.name ILIKE ?' : '';
     const like = q ? [`%${q.replace(/[%_]/g, '')}%`, `%${q.replace(/[%_]/g, '')}%`] : [];
-    const order = { new: 'u.created_at DESC', seen: 'u.last_seen DESC', xp: 'xp DESC' }[sort];
-    const rows = db.prepare(`
+    // NULLS LAST — как в SQLite: игроки без входов и без опыта в конце списка.
+    const order = { new: 'u.created_at DESC', seen: 'u.last_seen DESC NULLS LAST', xp: 'xp DESC NULLS LAST' }[sort];
+    const rows = await db.all<ListRow>(`
       SELECT u.*, (SELECT SUM(xp) FROM completions c WHERE c.user_id = u.id) xp,
              (SELECT COUNT(*) FROM completions c WHERE c.user_id = u.id AND c.kind = 'quest') quests
-      FROM users u ${where} ORDER BY ${order}, u.id DESC LIMIT ? OFFSET ?`).all(...like, limit, offset) as unknown as ListRow[];
-    const total = (db.prepare(`SELECT COUNT(*) n FROM users u ${where}`).get(...like) as { n: number }).n;
+      FROM users u ${where} ORDER BY ${order}, u.id DESC LIMIT ? OFFSET ?`, ...like, limit, offset);
+    const total = (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM users u ${where}`, ...like))!.n;
     res.json({ total, users: rows.map(brief) });
   });
 
-  r.get('/users/:id', (req, res) => {
-    const u = target(req.params.id);
-    const g = loadGame(db, u.id, localDay(u.tz));
+  r.get('/users/:id', async (req, res) => {
+    const u = await target(req.params.id);
+    const g = await loadGame(db, u.id, localDay(u.tz));
     const p = g.profile();
     const story = g.story();
     res.json({
@@ -101,37 +103,37 @@ export function adminRouter(db: DB) {
     });
   });
 
-  r.patch('/users/:id', (req, res) => {
+  r.patch('/users/:id', async (req, res) => {
     const me = ctx(req).userId;
-    const u = target(req.params.id);
+    const u = await target(req.params.id);
     const body = patchSchema.parse(req.body);
     if (u.id === me && (body.role === 'user' || body.blocked)) throw new HttpError(409, 'Нельзя снять права или заблокировать самого себя', 'self');
     const isActiveAdmin = u.role === 'admin' && !u.blocked;
-    if (isActiveAdmin && (body.role === 'user' || body.blocked) && admins() <= 1) throw new HttpError(409, 'Должен остаться хотя бы один администратор', 'last_admin');
-    if (body.role) setRole(db, u.id, body.role);
-    if (body.blocked !== undefined) setBlocked(db, u.id, body.blocked);
+    if (isActiveAdmin && (body.role === 'user' || body.blocked) && await admins() <= 1) throw new HttpError(409, 'Должен остаться хотя бы один администратор', 'last_admin');
+    if (body.role) await setRole(db, u.id, body.role);
+    if (body.blocked !== undefined) await setBlocked(db, u.id, body.blocked);
     res.json({ ok: true });
   });
 
   r.post('/users/:id/password', async (req, res) => {
-    const u = target(req.params.id);
+    const u = await target(req.params.id);
     const { password } = passwordSchema.parse(req.body);
-    setPassword(db, u.id, await bcrypt.hash(password, 10));
+    await setPassword(db, u.id, await bcrypt.hash(password, 10));
     res.status(204).end();
   });
 
-  r.delete('/users/:id', (req, res) => {
-    const u = target(req.params.id);
+  r.delete('/users/:id', async (req, res) => {
+    const u = await target(req.params.id);
     if (u.id === ctx(req).userId) throw new HttpError(409, 'Свой аккаунт удаляется в настройках', 'self');
-    if (u.role === 'admin' && !u.blocked && admins() <= 1) throw new HttpError(409, 'Должен остаться хотя бы один администратор', 'last_admin');
-    deleteUser(db, u.id);
+    if (u.role === 'admin' && !u.blocked && await admins() <= 1) throw new HttpError(409, 'Должен остаться хотя бы один администратор', 'last_admin');
+    await deleteUser(db, u.id);
     res.status(204).end();
   });
 
-  r.get('/settings', (_req, res) => { res.json(getSettings(db)); });
-  r.put('/settings', (req, res) => {
-    saveSettings(db, settingsSchema.parse(req.body));
-    res.json(getSettings(db));
+  r.get('/settings', async (_req, res) => { res.json(await getSettings(db)); });
+  r.put('/settings', async (req, res) => {
+    await saveSettings(db, settingsSchema.parse(req.body));
+    res.json(await getSettings(db));
   });
 
   return r;

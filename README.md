@@ -54,7 +54,7 @@
 
 | Часть | Технологии |
 |---|---|
-| Бэкенд (`server/`) | Node.js 22, TypeScript, Express 5, SQLite (`node:sqlite`), JWT, bcrypt, zod |
+| Бэкенд (`server/`) | Node.js 22, TypeScript, Express 5, PostgreSQL (`pg`; в тестах — PGlite), JWT, bcrypt, zod |
 | Фронтенд (`web/`) | React 19, TypeScript, Vite, PWA-манифест (ставится на экран «Домой» как приложение) |
 | Тесты | Vitest + Supertest: игровые правила и API |
 | Деплой | Dockerfile, docker-compose, GitHub Actions CI |
@@ -63,7 +63,9 @@
 
 ## Запуск локально
 
-Нужен Node.js 22.13 или новее.
+Нужен Node.js 22.13 или новее и PostgreSQL.
+
+Скопируйте `.env.example` в `.env` и укажите в `DATABASE_URL` пользователя и пароль своего PostgreSQL. База `quest_log` и таблицы создадутся при первом запуске сервера.
 
 ```bash
 npm install
@@ -119,13 +121,13 @@ JWT_SECRET=$(openssl rand -hex 32) npm start
 docker compose up -d --build
 ```
 
-База данных SQLite лежит в томе `quest-data`.
+Вместе с приложением запускается PostgreSQL, его данные лежат в томе `quest-data`. Пароль базы можно задать в `.env` переменной `POSTGRES_PASSWORD`.
 
 Напоминания: сервер раз в 30 секунд проверяет квесты с временем напоминания и шлёт пуш. Ключи VAPID создаются сами при первом запуске. На iPhone уведомления работают в iOS 16.4+ и только если игра установлена на экран «Домой».
 
 Переменные окружения описаны в `.env.example`.
 
-Для установки на iPhone приложению нужен HTTPS, поэтому разверните его за доменом с сертификатом: Render, Railway, Fly.io или свой сервер с Caddy/nginx. Если хостинг пересоздаёт диск, подключите постоянный диск для `DB_PATH`.
+Для установки на iPhone приложению нужен HTTPS, поэтому разверните его за доменом с сертификатом: Render, Railway, Fly.io или свой сервер с Caddy/nginx. Базу возьмите управляемую (у этих хостингов есть PostgreSQL) и передайте её адрес в `DATABASE_URL`.
 
 ## Админ-панель
 
@@ -212,8 +214,8 @@ docker compose up -d --build
 server/src/
   game.ts      константы и формулы: уровни, герои, навыки, боссы, главы сюжета, предметы, достижения
   engine.ts    игровой движок (общий для сервера и автономной версии)
-  db.ts        SQLite и миграции
-  service.ts   хранение в SQLite и запуск действий движка в транзакции
+  db.ts        PostgreSQL и миграции
+  service.ts   хранение в PostgreSQL и запуск действий движка в транзакции
   push.ts      пуш-подписки и рассылка напоминаний
   auth.ts      JWT и определение «сегодня» по таймзоне
   routes/      HTTP-маршруты

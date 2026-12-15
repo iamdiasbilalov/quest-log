@@ -12,30 +12,30 @@ import { loadGame } from './service.js';
 
 export interface VapidKeys { publicKey: string; privateKey: string }
 
-export function vapidKeys(db: DB): VapidKeys {
+export async function vapidKeys(db: DB): Promise<VapidKeys> {
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
     return { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
   }
-  const row = db.prepare("SELECT value FROM app_settings WHERE key = 'vapid'").get() as { value: string } | undefined;
+  const row = await db.get<{ value: string }>("SELECT value FROM app_settings WHERE key = 'vapid'");
   if (row) return JSON.parse(row.value);
-  const keys = webpush.generateVAPIDKeys();
-  db.prepare("INSERT INTO app_settings (key, value) VALUES ('vapid', ?)").run(JSON.stringify(keys));
-  return keys;
+  // Два экземпляра сервера могут создать ключи одновременно — остаются те, что записаны первыми.
+  await db.run("INSERT INTO app_settings (key, value) VALUES ('vapid', ?) ON CONFLICT (key) DO NOTHING", JSON.stringify(webpush.generateVAPIDKeys()));
+  return JSON.parse((await db.get<{ value: string }>("SELECT value FROM app_settings WHERE key = 'vapid'"))!.value);
 }
 
 export function pushRouter(db: DB) {
   const r = Router();
-  r.get('/key', (_req, res) => { res.json({ publicKey: vapidKeys(db).publicKey }); });
-  r.post('/subscribe', requireAuth(db), (req, res) => {
+  r.get('/key', async (_req, res) => { res.json({ publicKey: (await vapidKeys(db)).publicKey }); });
+  r.post('/subscribe', requireAuth(db), async (req, res) => {
     const s = pushSubscriptionSchema.parse(req.body);
-    db.prepare(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`)
-      .run(ctx(req).userId, s.endpoint, s.keys.p256dh, s.keys.auth, Date.now());
+    await db.run(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`,
+      ctx(req).userId, s.endpoint, s.keys.p256dh, s.keys.auth, Date.now());
     res.status(204).end();
   });
-  r.post('/unsubscribe', requireAuth(db), (req, res) => {
+  r.post('/unsubscribe', requireAuth(db), async (req, res) => {
     const { endpoint } = pushSubscriptionSchema.pick({ endpoint: true }).parse(req.body);
-    db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').run(endpoint, ctx(req).userId);
+    await db.run('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?', endpoint, ctx(req).userId);
     res.status(204).end();
   });
   return r;
@@ -54,12 +54,12 @@ const WINDOW = 60;
  * у которых наступило время напоминания сегодня, и отправляет по одному уведомлению.
  */
 export async function runReminders(db: DB, send: Sender, at = new Date()) {
-  const users = db.prepare('SELECT DISTINCT u.id, u.tz FROM users u JOIN push_subscriptions s ON s.user_id = u.id').all() as { id: number; tz: string }[];
+  const users = await db.all<{ id: number; tz: string }>('SELECT DISTINCT u.id, u.tz FROM users u JOIN push_subscriptions s ON s.user_id = u.id');
   let sent = 0;
   for (const u of users) {
     const today = localDay(u.tz, at);
     const now = minutes(localTime(u.tz, at));
-    const game = loadGame(db, u.id, today);
+    const game = await loadGame(db, u.id, today);
     const due = game.state().quests.filter(q => {
       if (!q.remindAt || q.done) return false;
       const m = minutes(q.remindAt);
@@ -67,10 +67,10 @@ export async function runReminders(db: DB, send: Sender, at = new Date()) {
       return q.daily ? q.dueState === 'today' : (!q.due || q.due <= today);
     });
     if (!due.length) continue;
-    const subs = db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?').all(u.id) as { endpoint: string; p256dh: string; auth: string }[];
+    const subs = await db.all<{ endpoint: string; p256dh: string; auth: string }>('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', u.id);
     for (const q of due) {
-      const fresh = db.prepare('INSERT OR IGNORE INTO reminder_log (quest_id, day) VALUES (?, ?)').run(q.id, today);
-      if (!fresh.changes) continue;
+      const fresh = await db.run('INSERT INTO reminder_log (quest_id, day) VALUES (?, ?) ON CONFLICT DO NOTHING', q.id, today);
+      if (!fresh) continue;
       const msg = { title: 'Квест-лист', body: `Пора: ${q.title} (+${q.xp} XP)`, tag: `quest-${q.id}`, url: '/' };
       for (const s of subs) {
         try {
@@ -78,7 +78,7 @@ export async function runReminders(db: DB, send: Sender, at = new Date()) {
           sent++;
         } catch (e) {
           const status = (e as { statusCode?: number }).statusCode;
-          if (status === 404 || status === 410) db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(s.endpoint);
+          if (status === 404 || status === 410) await db.run('DELETE FROM push_subscriptions WHERE endpoint = ?', s.endpoint);
           else console.error('push failed', status ?? e);
         }
       }
@@ -87,8 +87,8 @@ export async function runReminders(db: DB, send: Sender, at = new Date()) {
   return sent;
 }
 
-export function startReminders(db: DB, subject = process.env.VAPID_SUBJECT ?? 'mailto:admin@example.com') {
-  const keys = vapidKeys(db);
+export async function startReminders(db: DB, subject = process.env.VAPID_SUBJECT ?? 'mailto:admin@example.com') {
+  const keys = await vapidKeys(db);
   webpush.setVapidDetails(subject, keys.publicKey, keys.privateKey);
   const send: Sender = async (s, msg) => {
     await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(msg), { TTL: 3600 });
