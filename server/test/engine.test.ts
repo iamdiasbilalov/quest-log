@@ -281,3 +281,30 @@ describe('story toggle', () => {
     expect(g.unlockedHeroes().has('viking')).toBe(false);
   });
 });
+
+describe('focus', () => {
+  it('grows a crystal only after the full time and never twice', () => {
+    const data: Data = emptyData();
+    let now = 10_000_000;
+    const g = new Game(data, memorySink(data), MON, () => now);
+    const start = now;
+    now += 29 * 60_000;
+    expect(() => g.claimFocus(30, start)).toThrow('ещё растёт');
+    expect(() => g.claimFocus(31, start)).toThrow('длительности');
+    now = start + 30 * 60_000;
+    const r = g.claimFocus(30, start);
+    expect(r.crystal).toBe('crystal');
+    expect(r.gained).toEqual({ xp: 30, gold: 15 });
+    expect(() => g.claimFocus(30, start)).toThrow('уже в гроте');
+    // Пересекающаяся сессия тоже не засчитывается.
+    expect(() => g.claimFocus(15, start + 10 * 60_000)).toThrow('уже в гроте');
+    const f = g.focus();
+    expect(f).toMatchObject({ today: 30, week: 30, total: 1, totalMinutes: 30 });
+    expect(g.profile().xp).toBe(30);
+    // Фокус не считается выполненным квестом.
+    expect(g.profile().total).toBe(0);
+    now += 60 * 60_000;
+    expect(g.claimFocus(60, now - 60 * 60_000).gained).toEqual({ xp: 75, gold: 38 });
+    expect(g.focus().recent[0].crystal).toBe('druse');
+  });
+});

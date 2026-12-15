@@ -7,7 +7,7 @@
 import * as G from './game.js';
 import type { ItemId, Slot, Stat } from './game.js';
 
-export type Kind = 'quest' | 'bonus' | 'chest' | 'challenge' | 'boss' | 'goal' | 'story';
+export type Kind = 'quest' | 'bonus' | 'chest' | 'challenge' | 'boss' | 'goal' | 'story' | 'focus';
 
 export interface ChecklistItem { id: number; text: string; done: boolean }
 export interface Checklist { day: string | null; items: ChecklistItem[] }
@@ -439,7 +439,45 @@ export class Game {
       week: this.week(),
       story: this.story(),
       shop: this.shop(),
+      focus: this.focus(),
     };
+  }
+
+  // ---------- фокус ----------
+
+  /** Выращенные кристаллы: минуты хранятся в difficulty, начало сессии — в ref `focus:<начало>`. */
+  focus() {
+    const list = this.quests('focus');
+    const from = G.addDays(this.today, -6);
+    const sum = (xs: CompletionRow[]) => xs.reduce((a, c) => a + c.difficulty, 0);
+    return {
+      minutes: [...G.FOCUS_MINUTES],
+      today: sum(list.filter(c => c.day === this.today)),
+      week: sum(list.filter(c => c.day >= from)),
+      total: list.length,
+      totalMinutes: sum(list),
+      recent: [...list].sort((a, b) => b.createdAt - a.createdAt).slice(0, 40)
+        .map(c => ({ id: c.id, minutes: c.difficulty, crystal: G.crystalFor(c.difficulty), day: c.day, at: c.createdAt })),
+    };
+  }
+
+  claimFocus(minutes: number, startedAt: number) {
+    if (!(G.FOCUS_MINUTES as readonly number[]).includes(minutes)) throw new GameError(400, 'Такой длительности нет', 'validation');
+    const now = this.now();
+    const end = startedAt + minutes * 60_000;
+    if (!Number.isFinite(startedAt) || now - startedAt > 86_400_000) throw new GameError(400, 'Сессия слишком старая', 'validation');
+    if (now < end - 5_000) throw new GameError(409, 'Кристалл ещё растёт', 'not_ready');
+    const overlap = this.quests('focus').some(c => {
+      const s = Number(c.ref?.split(':')[1]);
+      return s < end && s + c.difficulty * 60_000 > startedAt;
+    });
+    if (overlap) throw new GameError(409, 'Этот кристалл уже в гроте', 'claimed');
+    const before = this.level().level;
+    const crystal = G.crystalFor(minutes);
+    const r = G.focusReward(minutes);
+    this.ins('completions', { questId: null, title: `Фокус ${minutes} мин: ${G.CRYSTALS[crystal].name}`, difficulty: minutes, stat: '', xp: r.xp, gold: r.gold, day: this.today, kind: 'focus', ref: `focus:${Math.round(startedAt)}`, createdAt: now });
+    const after = this.level().level;
+    return { gained: r, crystal, levelUp: after > before ? after : null };
   }
 
   // ---------- квесты ----------

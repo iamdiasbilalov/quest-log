@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import { api } from '../api';
 import { fmtDay, useGame } from '../game';
+import { FocusCard } from './Focus';
 import { DIFFICULTIES, STATS, WEEKDAYS, type Profile, type Quest } from '../types';
 
 type Filter = 'active' | 'repeat' | 'done';
@@ -144,7 +145,7 @@ const GROUPS: { key: string; title: string; test: (q: Quest) => boolean }[] = [
   { key: 'later', title: 'Позже', test: q => q.dueState === 'later' },
 ];
 
-export function QuestsTab() {
+export function QuestsTab({ onFocus }: { onFocus?: () => void }) {
   const { s, openQuest, run } = useGame();
   const [filter, setFilter] = useState<Filter>('active');
   const [reorder, setReorder] = useState(false);
@@ -182,6 +183,7 @@ export function QuestsTab() {
         ))}
       </div>
       {filter !== 'done' && <DailyCard p={s.profile} />}
+      {filter === 'active' && onFocus && <FocusCard focus={s.focus} onOpen={onFocus} />}
       {shown.length === 0 && <div className="empty">{empty}</div>}
       {filter === 'active'
         ? GROUPS.map(g => {

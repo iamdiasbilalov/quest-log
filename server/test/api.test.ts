@@ -273,3 +273,16 @@ describe('friends', () => {
     expect((await a.get('/api/friends')).body.incoming).toHaveLength(0);
   });
 });
+
+describe('focus api', () => {
+  it('claims a finished session and rejects an early one', async () => {
+    const u = await register();
+    const early = await u.post('/api/focus/claim', { minutes: 30, startedAt: Date.now() - 60_000 });
+    expect(early.status).toBe(409);
+    const ok = await u.post('/api/focus/claim', { minutes: 15, startedAt: Date.now() - 15 * 60_000 });
+    expect(ok.status).toBe(200);
+    expect(ok.body.state.focus.total).toBe(1);
+    expect(ok.body.gained.xp).toBe(15);
+    expect((await u.post('/api/focus/claim', { minutes: 15, startedAt: 'x' })).status).toBe(400);
+  });
+});

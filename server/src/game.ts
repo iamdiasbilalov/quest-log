@@ -595,3 +595,22 @@ export function weekCount(days: Record<string, number>, today: string): number {
   const from = addDays(today, -6);
   return Object.entries(days).reduce((a, [d, n]) => a + (d >= from && d <= today ? n : 0), 0);
 }
+
+// ---------- фокус: пока ты не трогаешь телефон, растёт кристалл ----------
+
+export const FOCUS_MINUTES = [15, 25, 30, 45, 60, 90, 120] as const;
+export type CrystalId = 'shard' | 'crystal' | 'druse' | 'heart';
+export const CRYSTALS: Record<CrystalId, { name: string; from: number }> = {
+  shard: { name: 'Осколок', from: 15 },
+  crystal: { name: 'Кристалл', from: 30 },
+  druse: { name: 'Друза', from: 60 },
+  heart: { name: 'Сердце горы', from: 90 },
+};
+export function crystalFor(minutes: number): CrystalId {
+  return minutes >= 90 ? 'heart' : minutes >= 60 ? 'druse' : minutes >= 30 ? 'crystal' : 'shard';
+}
+/** Минута фокуса — 1 XP, монета за каждые 2 минуты; за час и больше — ещё четверть сверху. */
+export function focusReward(minutes: number) {
+  const k = minutes >= 60 ? 1.25 : 1;
+  return { xp: Math.round(minutes * k), gold: Math.round((minutes / 2) * k) };
+}

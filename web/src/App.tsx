@@ -20,6 +20,7 @@ import { AdventureTab, ChapterSheet, heroAcc } from './components/Story';
 import { ShopTab } from './components/ShopTab';
 import { HeroTab } from './components/HeroTab';
 import { FriendsBlock } from './components/Friends';
+import { FocusScreen, hasFocusSession } from './components/Focus';
 import { TabBar, type Tab } from './components/TabBar';
 
 type Modal =
@@ -39,6 +40,7 @@ export function App() {
   const [s, setS] = useState<GameState | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(hasFocusSession);
   const [, setCfgTick] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const [hiddenAnn, setHiddenAnn] = useState(() => { try { return localStorage.getItem('questlog.announcement.hidden') ?? ''; } catch { return ''; } });
@@ -232,7 +234,7 @@ export function App() {
               }}>×</button>
             </div>
           )}
-          {tab === 'quests' && <QuestsTab />}
+          {tab === 'quests' && <QuestsTab onFocus={() => setFocusOpen(true)} />}
           {tab === 'goals' && <GoalsTab />}
           {tab === 'week' && <AdventureTab onChapter={(n, end, gained) => setModal({ kind: 'chapter', n, end, gained })} onHero={pickHero} />}
           {tab === 'shop' && <ShopTab />}
@@ -277,6 +279,16 @@ export function App() {
         )}
         {modal?.kind === 'celebrate' && <Celebrate kind={modal.type} title={modal.title} text={modal.text} p={p} onClose={() => setModal(null)} />}
 
+        {focusOpen && (
+          <FocusScreen focus={s.focus} toast={toast} onClose={() => setFocusOpen(false)}
+            onClaimed={r => {
+              setS(r.state);
+              if (r.levelUp) {
+                play('level');
+                setModal({ kind: 'celebrate', type: 'level', title: 'Новый уровень!', text: `Звание: ${r.state.profile.rank}. Получено очко навыка — загляни во вкладку «Герой».` });
+              }
+            }} />
+        )}
         {toastMsg && (
           <div className={`toast${toastMsg.undo ? '' : ' solo'}`} role="status">
             <span>{toastMsg.text}</span>

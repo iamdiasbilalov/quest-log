@@ -81,6 +81,7 @@ const remote = {
   learnSkill: (id: string) => req<Res>('POST', `/skills/${id}`),
   claimChallenge: (key: string) => req<Res<{ gained: { xp: number; gold: number } }>>('POST', `/challenges/${key}/claim`),
   claimBoss: () => req<Res<{ gained: { xp: number; gold: number } }>>('POST', '/boss/claim'),
+  claimFocus: (minutes: number, startedAt: number) => req<Res<{ gained: { xp: number; gold: number }; crystal: string; levelUp: number | null }>>('POST', '/focus/claim', { minutes, startedAt }),
   claimStory: (n: number) => req<Res<{ gained: { xp: number; gold: number }; item: { id: string; slot: string; title: string } | null; unlocked: string | null; chapter: number; levelUp: number | null }>>('POST', `/story/${n}/claim`),
 };
 
@@ -118,6 +119,7 @@ const local: typeof remote = {
   claimChallenge: key => runLocal(g => g.claimChallenge(key)),
   claimBoss: () => runLocal(g => g.claimBoss()),
   claimStory: n => runLocal(g => g.claimStory(n)),
+  claimFocus: (minutes, startedAt) => runLocal(g => g.claimFocus(minutes, startedAt)),
 };
 
 export const api = isLocal ? local : remote;
